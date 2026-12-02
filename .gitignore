@@ -260,3 +260,14 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# Local-only folder, never pushed
+local/
+data/*
+outputs/*
+*.mp4
+!data/.gitkeep
+!outputs/.gitkeep
+
+# Local-only, never pushed
+CLAUDE.md
