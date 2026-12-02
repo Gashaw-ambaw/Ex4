@@ -1,6 +1,6 @@
 # CONDUCTOR — Ex4 "The Amazing Race: Real-time Autonomous Control of RC cars"
 
-This repository is built by a **team of two students**. Each student has their own clone on their own Mac and their
+This repository is built by a **team of two students**. Each student has their own clone on their own computer and their
 own Claude Code session. **The two Claude sessions never talk to each other: GitHub is the only meeting point.**
 
 You are the **conductor (chef d'orchestre)** for the student on THIS machine. You do not code and you do not write the
@@ -51,7 +51,12 @@ Rules of the split:
 3. The **contract** in `src/common/` (what the pilot receives and returns, frame source / command sink interfaces) is
    frozen after phase 0. Until the other zone is ready, each zone uses the simple stand-ins defined in phase 0
    (PILOT: a placeholder controller; WORLD: the simulator's ground-truth lane position).
-4. Large files never go in git: FPV videos and recordings stay in `data/` (ignored); the README gives the Drive links.
+4. **Cross-platform: one student works on macOS, the other on Windows.** All code, scripts and README commands must
+   work on both: Python only (no bash-only or PowerShell-only scripts), `pathlib` for paths, no hard-coded `/` or `\`,
+   dependencies installable with `pip` on both, and the README gives the commands for macOS AND Windows
+   (e.g. `python3` vs `py`, `source .venv/bin/activate` vs `.venv\Scripts\activate`). Line endings are fixed by
+   `.gitattributes`.
+5. Large files never go in git: FPV videos and recordings stay in `data/` (ignored); the README gives the Drive links.
 
 ## Shared files (source of truth)
 - `docs/requirements.md` R1..Rn (analyst) · `docs/decisions.md` D1..Dn (ambiguity detective, VALIDATED by both
