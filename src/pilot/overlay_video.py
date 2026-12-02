@@ -5,10 +5,12 @@ Usage (from the repository root, macOS and Windows):
     python -m src.pilot.overlay_video                      # every video in data/videos/
     python -m src.pilot.overlay_video data/videos/4.mp4    # one video
     python -m src.pilot.overlay_video --show               # also show a window (press q to stop)
+    python -m src.pilot.overlay_video --pilot placeholder  # old proportional pilot (comparison)
 
 For each video it writes ``outputs/overlay/<name>_overlay.mp4`` and ``<name>_frames.csv``
 (per-frame detection result and processing time) and prints a short summary:
-detection rate, processing time per frame (mean / 95th percentile / max) and lost-line ranges.
+detection rate, processing time per frame (mean / 95th percentile / max), lost-line ranges and
+command statistics (wheel change between consecutive frames, mean speed, frames at speed 0).
 """
 
 from __future__ import annotations
@@ -22,6 +24,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from src.common import Pilot
+from src.pilot.lane_pilot import LanePilot
 from src.pilot.overlay import draw_overlay
 from src.pilot.placeholder_pilot import PlaceholderPilot
 from src.pilot.video_source import VideoFileSource
@@ -29,6 +33,7 @@ from src.pilot.video_source import VideoFileSource
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_VIDEOS = ROOT / "data" / "videos"
 DEFAULT_OUT = ROOT / "outputs" / "overlay"
+PILOTS = {"lane": LanePilot, "placeholder": PlaceholderPilot}
 
 
 @dataclass
@@ -40,6 +45,19 @@ class VideoStats:
     overlay_ms: list[float] = field(default_factory=list)
     lost_frames: list[int] = field(default_factory=list)
     low_conf_frames: list[int] = field(default_factory=list)
+    wheels: list[int] = field(default_factory=list)
+    speeds: list[int] = field(default_factory=list)
+
+    def command_summary(self) -> str:
+        """Smoothness and speed of the commands (the placeholder pilot had 26-44 jumps > 20 points)."""
+        if len(self.wheels) < 2:
+            return "commands: -"
+        dw = np.abs(np.diff(np.array(self.wheels)))
+        s = np.array(self.speeds)
+        return (
+            f"wheel change/frame mean {dw.mean():.2f} max {dw.max()} jumps>20 {int((dw > 20).sum())} | "
+            f"speed mean {s.mean():.1f} | frames at speed 0: {int((s == 0).sum())}"
+        )
 
     def summary(self) -> str:
         p = np.array(self.pilot_ms) if self.pilot_ms else np.zeros(1)
@@ -48,7 +66,7 @@ class VideoStats:
         return (
             f"{self.name}: {self.frames} frames, line found {rate:.1f}% | pilot ms mean {p.mean():.2f} "
             f"p95 {np.percentile(p, 95):.2f} max {p.max():.2f} | overlay ms mean {o.mean():.2f} | "
-            f"lost ranges {ranges(self.lost_frames)}"
+            f"lost ranges {ranges(self.lost_frames)}\n    {self.command_summary()}"
         )
 
 
@@ -67,9 +85,20 @@ def ranges(indices: list[int]) -> str:
     return ", ".join(parts)
 
 
-def process_video(path: Path, out_dir: Path, show: bool = False, low_conf: float = 0.5) -> VideoStats:
+def _status(pilot: Pilot, frame_index: int, pilot_ms: float, conf: float) -> str:
+    text = f"frame {frame_index}  {pilot_ms:.1f} ms  conf {conf:.2f}"
+    controller = getattr(pilot, "controller", None)
+    if controller is not None:
+        d = controller.debug
+        text += f"  {d.state}  e {d.offset:+.2f}  head {d.heading:+.2f}  bend {d.bend:.2f}"
+    return text
+
+
+def process_video(
+    path: Path, out_dir: Path, show: bool = False, low_conf: float = 0.5, pilot: Pilot | None = None
+) -> VideoStats:
     source = VideoFileSource(path)
-    pilot = PlaceholderPilot()
+    pilot = pilot or LanePilot()
     pilot.reset()
     out_dir.mkdir(parents=True, exist_ok=True)
     writer = cv2.VideoWriter(
@@ -84,10 +113,12 @@ def process_video(path: Path, out_dir: Path, show: bool = False, low_conf: float
             t1 = time.perf_counter()
             pilot_ms = (t1 - t0) * 1000
             conf = pilot.last_estimate.confidence if pilot.last_estimate else 0.0
-            image = draw_overlay(frame.image, output, f"frame {frame.index}  {pilot_ms:.1f} ms  conf {conf:.2f}")
+            image = draw_overlay(frame.image, output, _status(pilot, frame.index, pilot_ms, conf))
             stats.overlay_ms.append((time.perf_counter() - t1) * 1000)
             stats.pilot_ms.append(pilot_ms)
             stats.frames += 1
+            stats.wheels.append(output.command.wheel)
+            stats.speeds.append(output.command.speed)
             if output.line_found:
                 stats.found += 1
                 if conf < low_conf:
@@ -118,12 +149,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("videos", nargs="*", type=Path, help="video files (default: all of data/videos/*.mp4)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="output folder")
     parser.add_argument("--show", action="store_true", help="show the overlay in a window while processing")
+    parser.add_argument("--pilot", choices=sorted(PILOTS), default="lane", help="pilot to run (default: lane)")
     args = parser.parse_args(argv)
     videos = args.videos or sorted(DEFAULT_VIDEOS.glob("*.mp4"))
     if not videos:
         raise SystemExit(f"no video found (put the FPV videos in {DEFAULT_VIDEOS})")
     for video in videos:
-        print(process_video(video, args.out, args.show).summary(), flush=True)
+        print(process_video(video, args.out, args.show, pilot=PILOTS[args.pilot]()).summary(), flush=True)
 
 
 if __name__ == "__main__":

@@ -92,9 +92,8 @@ positions (±12 px), one real frame without dashes, the same real frame with inv
 
 ## Next steps
 
-1. Controller (D17, expert-controle): use `LaneEstimate` (path + confidence), look-ahead row,
-   rate limit, lost-line policy (D13). Expose `confidence` to the controller (it is not in the
-   contract's `PilotOutput`; it stays inside PILOT).
+1. ~~Controller (D17)~~ done: `LanePilot` (`src/pilot/lane_pilot.py`) is now the default pilot of
+   `overlay_video.py`, see [controller_notes.md](controller_notes.md).
 2. Move `LaneDetectorConfig` values into a TOML file (D11) once the config format is validated.
 3. Real-time playback of a file (frame dropping, D7/D21) for the live prerequisite-(a) demo.
 4. Reduce false positives: require the chain to be consistent over 2–3 frames before trusting a new

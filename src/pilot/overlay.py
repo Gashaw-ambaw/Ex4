@@ -40,5 +40,22 @@ def draw_overlay(image: np.ndarray, output: PilotOutput, status: str = "") -> np
     if not output.line_found:
         _text(out, "LINE LOST", (round(15 * scale), round(45 * scale)), font_scale, RED)
     if status:
-        _text(out, status, (round(15 * scale), h - round(15 * scale)), 0.6 * scale, WHITE)
+        _status_line(out, status, scale)
     return out
+
+
+def _status_line(img: np.ndarray, text: str, scale: float) -> None:
+    """Small debug line bottom-left: plain white text on a dark box (an outline makes small text unreadable)."""
+    h, w = img.shape[:2]
+    font_scale = max(0.35, 0.55 * scale)
+    thick = 1
+    (tw, th), base = cv2.getTextSize(text, FONT, font_scale, thick)
+    if tw > w - 20:  # too long for one line: shrink to fit
+        font_scale *= (w - 20) / tw
+        (tw, th), base = cv2.getTextSize(text, FONT, font_scale, thick)
+    pad = max(3, round(5 * scale))
+    x, y = round(10 * scale), h - round(10 * scale) - base
+    x0, y0, x1, y1 = x - pad, y - th - pad, x + tw + pad, y + base + pad
+    box = img[max(0, y0) : min(h, y1), max(0, x0) : min(w, x1)]
+    box[:] = (box * 0.35).astype(np.uint8)  # darken the background (semi-transparent box)
+    cv2.putText(img, text, (x, y), FONT, font_scale, WHITE, thick, cv2.LINE_AA)
