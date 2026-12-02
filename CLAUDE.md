@@ -96,7 +96,7 @@ A return without this format, incomplete, or touching files outside the zone is 
 
 ## Confidentiality (mandatory)
 - **Never** a student's name, student ID or e-mail in a tracked file or in the history (code, docs, commits).
-  Git identity: the GitHub **noreply** address of each student; check `git config user.email` before the first commit.
+  Git identity (commit author) is each student's own choice: the GitHub noreply address is recommended, not required.
 - **No `Co-Authored-By` trailer** in commits.
 - Secrets (API keys) only in `.env` (ignored); `.env.example` committed.
 - Local-only files: listed below; they go in `.git/info/exclude` (per clone, never in `.gitignore`).
