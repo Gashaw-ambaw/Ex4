@@ -221,3 +221,42 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ===== Project-specific (Ex4) =====
+# --- Large media: FPV videos and race recordings stay OUT of git (download from Drive, see README) ---
+data/videos/
+data/recordings/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.h264
+
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Personal / per-machine Claude files ---
+CLAUDE.local.md
+.claude/settings.local.json
+
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# --- Node (smartphone web app, if any) ---
+node_modules/
+
+# --- OS / editors ---
+.DS_Store
+.idea/
+.vscode/
