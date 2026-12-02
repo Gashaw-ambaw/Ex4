@@ -27,7 +27,7 @@ come from and where commands go: a recorded video, the simulator, or the real ca
 | `docs/srs.md` | Teammate A |
 | `docs/testing.md` | Teammate B |
 | `run.py` (connects a frame source, the pilot and a command sink) | Teammate B |
-| `docs/decisions.md` | Both — append only: add a new entry at the end, never rewrite an old one |
+| `docs/decisions.md` | Both — add new entries at the end; change or remove an old one only when both of us agree |
 
 ## 2. The contract (`src/common/`)
 
