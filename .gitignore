@@ -223,35 +223,32 @@ __marimo__/
 .streamlit/secrets.toml
 
 # ===== Project-specific (Ex4) =====
-# --- Large media: FPV videos and race recordings stay OUT of git (download from Drive, see README) ---
-data/videos/
-data/recordings/
+# --- Large media: FPV and race videos stay OUT of git (Drive links in the README) ---
 *.mp4
 *.mov
 *.avi
 *.mkv
 *.h264
 
-# --- Secrets ---
-.env
+# --- Local data and outputs: ignored, except the race CSV logs ---
+data/*
+!data/.gitkeep
+outputs/*
+!outputs/.gitkeep
+!outputs/races/
+outputs/races/*
+!outputs/races/.gitkeep
+!outputs/races/*.csv
+
+# --- Secrets (.env itself is ignored above) ---
 .env.*
 !.env.example
 
-# --- Personal / per-machine Claude files ---
+# --- Personal / per-machine files, never pushed ---
+CLAUDE.md
 CLAUDE.local.md
 .claude/settings.local.json
-
-# --- Python ---
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-*.egg-info/
-build/
-dist/
+local/
 
 # --- Node (smartphone web app, if any) ---
 node_modules/
@@ -260,14 +257,3 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
-
-# Local-only folder, never pushed
-local/
-data/*
-outputs/*
-*.mp4
-!data/.gitkeep
-!outputs/.gitkeep
-
-# Local-only, never pushed
-CLAUDE.md
