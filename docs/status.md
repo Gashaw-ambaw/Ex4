@@ -20,12 +20,16 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-02 | B | README slimmed; `decisions.md` cut to the 12 agreed decisions; CONTRIBUTING rule on changing decisions softened |
 | 2026-12-02 | B | SRS written and pushed (`docs/srs.md`: 16 FR, 8 NFR, open items in Appendix B) |
 | 2026-12-02 | B | Simulator review started (To-Do 3): tried Donkey and tinycarlo on Windows. Neither matches our two tracks; not written up yet |
+| 2026-12-03 | B | Chose our own OpenCV simulator (K6 mat only). Throwaway spike: camera calibrated on the K6 video; `LaneDetector` finds the line in 97-100% of simulator frames (99-100% on real K6). Not in the repo yet |
+| 2026-12-03 | B | Closed loop: `LanePilot` leaves the road at the first right corner at every speed (2-40%); wheel saturates, simulated steering limit unknown. A Pure Pursuit test (temporary, `LaneDetector` unchanged) drove the whole track in the simulator |
+| 2026-12-04 | B | Spike: Pure Pursuit laps the track at 25% speed (57 s) but fails at 30% and above; detector path is a median 0.56 cm from the real dashes. Sweep: the maximum steering angle and the camera height decide success most (30-35 degrees or 2.3 cm height fail both controllers); one frame that sees the red-white curb as a line is what breaks 30%+ |
 
 ## Next
 | Who | What |
 |---|---|
-| B | Decide which track is used in the class race; get a top-down image or the size of each track |
-| B | Write `docs/world/simulation_review.md`, then the simulator (To-Do 4) |
+| B | Move the simulator into `src/world/sim/` with tests first (plan awaiting approval: params, vehicle, renderer, track, closed-loop runner), then write `docs/world/simulation_review.md` (To-Do 4) |
+| Both | Measure on the real car (not possible in the coming days). Order of importance from the simulator sweep: maximum steering angle, camera height, wheelbase, camera-to-motor delay |
+| B | Send A the simulator findings (steering saturates in corners, detector is fine); A decides what to change in `controller.py` |
 | B | `docs/sdd.md`, `docs/use_cases.md`, `docs/testing.md` |
 | A | (A fills in) |
 | Both | Fix D1/D2 wording: the center line is white on the colored mat, black on the white board |
