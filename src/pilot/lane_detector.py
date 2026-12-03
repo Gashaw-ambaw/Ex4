@@ -1,16 +1,16 @@
-"""Detect the dashed middle line of the track in one FPV image (D1, D2, D13-D15).
+"""Detect the dashed middle line of the track in one FPV image (D1, D2).
 
 Classical OpenCV, no machine learning (KISS):
 
 1. Downscale the frame to ``work_width`` pixels (speed, D8) and keep the lower band only
-   (region of interest, D13): the upper part shows the room, people and furniture.
+   (region of interest): the upper part shows the room, people and furniture.
 2. Morphological black-hat (dark lines on a light track) or top-hat (light lines on a dark
    track) with a kernel wider than a line: this keeps thin lines and small dashes and removes
-   large dark/bright areas such as the floor next to the track (D14, contrast not colour).
+   large dark/bright areas such as the floor next to the track (contrast not colour).
 3. Connected components: dashes are small compact blobs; the solid borders are long, thin
    components and are rejected by size.
 4. Chain the dashes: start from the dash nearest to the previous line (or to the image centre
-   on the first frame) and repeatedly jump to the next dash ahead, with limited turning (D15).
+   on the first frame) and repeatedly jump to the next dash ahead, with limited turning.
 5. Fit a smooth curve through the chained dashes (quadratic in arc length, so it works for
    steep and for almost horizontal curves), extend it to the bottom of the image, smooth it
    over time.
@@ -36,17 +36,17 @@ class LaneDetectorConfig:
 
     # --- image preparation ---
     work_width: int = 424  # frames are downscaled to this width before processing (848 -> 424 = half)
-    roi_top: float = 0.45  # region of interest starts at this fraction of the image height (D13)
+    roi_top: float = 0.45  # region of interest starts at this fraction of the image height
     roi_bottom: float = 1.0  # ...and ends here (lower it if the car's bonnet is visible)
 
-    # --- line extraction (D14) ---
+    # --- line extraction ---
     polarity: str = "auto"  # "auto" | "dark_on_light" (white track, black lines) | "light_on_dark"
     auto_band: float = 0.4  # auto: the lowest part of the ROI (this fraction) is mostly track surface
     auto_switch_frames: int = 15  # auto: frames in a row voting for the other polarity before switching
     line_kernel: int = 25  # black-hat / top-hat kernel side (px); must be wider than the widest dash
     min_contrast: int = 25  # minimum black-hat response (0-255) to count as a line pixel
 
-    # --- dash selection (D15) ---
+    # --- dash selection ---
     dash_min_area: int = 5  # px; smaller blobs are noise
     dash_max_area: int = 1500  # px; larger blobs are borders, shadows or objects
     dash_max_width: int = 80  # px; bounding-box limits: the solid borders are much longer
@@ -252,7 +252,7 @@ class LaneDetector:
 
         tracked: list[_Blob] = []
         if prev is not None:
-            # Seed near the previous line (tracking, D15).
+            # Seed near the previous line (tracking).
             dists = [float(np.min(np.hypot(prev[:, 0] - b.x, prev[:, 1] - b.y))) for b in blobs]
             near = [(d + 0.3 * (bottom - b.y), b) for d, b in zip(dists, blobs) if d <= cfg.seed_max_distance]
             if near:

@@ -1,6 +1,6 @@
 """Temporary pilot for prerequisite (a): lane detector + trivial proportional wheel.
 
-The real controller (PD on a look-ahead point, speed reduced in curves, D17) is a later task.
+The real controller (PD on a look-ahead point, speed reduced in curves) is a later task.
 This one only exists so that the overlay shows plausible wheel/speed values.
 """
 

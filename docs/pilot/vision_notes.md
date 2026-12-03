@@ -1,9 +1,9 @@
 # Vision notes (PILOT) — dashed middle line + overlay, first prototype
 
 Scope: prerequisite (a) (R12–R16, R28): find the dashed middle line in the FPV video (D1), draw it in
-yellow (D2) with "Wheel: NN%" / "Speed: NN%" (D23 proposal), in real time (D8: >= 20 fps, < 100 ms).
+yellow (D2) with "Wheel: NN%" / "Speed: NN%" (SRS FR-08), in real time (D8: >= 20 fps, < 100 ms).
 Status: prototype, 2026-12-02. The wheel value is a placeholder (proportional to the line offset);
-the real controller (D17) is a later task.
+the real controller is a later task.
 
 ## Data
 
@@ -23,14 +23,14 @@ the car picked up by hand, camera shake / motion blur, other parts of the track 
 
 ## Chosen pipeline (`src/pilot/lane_detector.py`)
 
-1. Downscale to 424 px wide; keep the band from 45 % of the height to the bottom (D13).
-2. Polarity (D14): `auto` splits the band just in front of the car into a dark and a light class
+1. Downscale to 424 px wide; keep the band from 45 % of the height to the bottom.
+2. Polarity: `auto` splits the band just in front of the car into a dark and a light class
    (Otsu, relative, no fixed brightness); the larger class is the track. A switch needs 15 frames in a
    row (a frame looking at the floor does not flip it). Black-hat for dark lines, top-hat for light lines.
 3. Connected components = dash candidates: area 5–1500 px, box <= 80x45 px, aspect <= 8 (borders are
    long), not touching the top of the band, and the ring around the blob must be >= 60 % track surface
    (removes clutter on the floor and at the paper edge).
-4. Chaining (D15): seeds = dash nearest to the previous line (tracking) + 4 dashes near the bottom
+4. Chaining: seeds = dash nearest to the previous line (tracking) + 4 dashes near the bottom
    centre. From a seed, jump to the next dash ahead (<= 95 px, turn <= 50°, a gap may grow by at most
    1.6x going away from the car: perspective), and also grow backwards towards the car.
    Chain score = number of dashes − 8 × (distance between the chain and the bottom / band height):
@@ -79,7 +79,7 @@ track or the floor; no dashed line is visible, so "lost" is the right answer.
 - **Only far dashes visible:** 7:604, 6:296 — the path is a short piece near the horizon; the wheel
   value from it is not reliable (low look-ahead row not reached).
 - **Wheel jumps** (> 20 points between two found frames): 26–44 per video, mostly when the car
-  turns sharply or is shaken; the real controller needs smoothing / rate limit (D18).
+  turns sharply or is shaken; the real controller needs smoothing / rate limit (see [controller_notes.md](controller_notes.md)).
 - The first frame of a run has no history: the seed heuristic can pick a wrong line on very sharp turns.
 
 ## Tests (`tests/pilot/`)
@@ -92,10 +92,10 @@ positions (±12 px), one real frame without dashes, the same real frame with inv
 
 ## Next steps
 
-1. ~~Controller (D17)~~ done: `LanePilot` (`src/pilot/lane_pilot.py`) is now the default pilot of
+1. ~~Controller~~ done: `LanePilot` (`src/pilot/lane_pilot.py`) is now the default pilot of
    `overlay_video.py`, see [controller_notes.md](controller_notes.md).
-2. Move `LaneDetectorConfig` values into a TOML file (D11) once the config format is validated.
-3. Real-time playback of a file (frame dropping, D7/D21) for the live prerequisite-(a) demo.
+2. Move `LaneDetectorConfig` values into the parameter file (SRS NFR-05) once the config format is validated.
+3. Real-time playback of a file (frame dropping, D7) for the live prerequisite-(a) demo.
 4. Reduce false positives: require the chain to be consistent over 2–3 frames before trusting a new
    line; reject chains whose dashes are not evenly spaced.
 5. Try the detector on simulator frames (WORLD) and on a dark-road track when one is available.

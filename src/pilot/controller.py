@@ -1,4 +1,4 @@
-"""Steering and speed controller: lane estimate -> Command (D17, D18, D13).
+"""Steering and speed controller: lane estimate -> Command (see docs/pilot/controller_notes.md).
 
 KISS, in image space (no camera calibration needed):
 
@@ -6,16 +6,16 @@ KISS, in image space (no camera calibration needed):
   for ``lookahead`` x image height pixels: that point is the target, like pure pursuit. A longer
   path walk "sees" the curve earlier. With latency (video lag), the look-ahead grows with the speed:
   the car keeps moving while the old image is processed, so we aim further ahead.
-* **Steering (D17).** ``steer = kp * e + kh * heading + kd * de/dt`` where ``e`` is the horizontal
+* **Steering.** ``steer = kp * e + kh * heading + kd * de/dt`` where ``e`` is the horizontal
   offset of the target point (-1 = left edge, +1 = right edge) and ``heading`` the direction of the
   path at the target point (-1 = going horizontally left, 0 = straight up, +1 = right).
   ``wheel = 50 + 50 * steer``, clamped, then a small deadband, exponential smoothing and a maximum
-  change per SECOND (D18): it uses the frame timestamps, so it behaves the same at 10 or 30 fps.
-* **Speed (D17).** ``max_speed`` (can be changed at runtime by the web app, D5) reduced when the wheel
+  change per SECOND: it uses the frame timestamps, so it behaves the same at 10 or 30 fps.
+* **Speed.** ``max_speed`` (can be changed at runtime by the web app, D5) reduced when the wheel
   is turned, when the path bends ahead (curvature) and when the detection is not sure (confidence);
   never below ``min_speed`` while following, never negative (R15). Speeding up is gradual, slowing
   down is fast.
-* **Line lost (D13, as validated by Ron 2026-12-02).** State machine FOLLOW -> SEARCH -> STOPPED -> FOLLOW.
+* **Line lost (validated 2026-12-02).** State machine FOLLOW -> SEARCH -> STOPPED -> FOLLOW.
   The controller remembers on which side the line was going (sign of the last steering). When the
   line is lost it SEARCHes: wheel turned clearly towards that side, slow ``search_speed``, for
   ``search_s``. Line back during the search -> FOLLOW again, smoothly. Still lost after ``search_s``
@@ -24,7 +24,7 @@ KISS, in image space (no camera calibration needed):
   acceleration. With ``latch_stop`` it stays stopped until :meth:`LaneController.reset` (= Start).
   The emergency stop of the web app is NOT handled here: it is WORLD's job (latched, needs Start).
 
-Every number lives in :class:`ControllerConfig` (one place to tune, D3/D20).
+Every number lives in :class:`ControllerConfig` (one place to tune, D3).
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ STOPPED = "STOPPED"  # line lost for too long: speed 0 (automatic stop)
 
 @dataclass
 class ControllerConfig:
-    """Tunable controller parameters (defaults chosen on the lecturer's videos; tuned later in the sim, D20)."""
+    """Tunable controller parameters (defaults chosen on the lecturer's videos; tuned later in the sim, D3)."""
 
     # --- target point on the path ---
     lookahead: float = 0.45  # path length walked from the car to the target, in image heights
@@ -52,7 +52,7 @@ class ControllerConfig:
     #                             ON the dashed line (D1). Only change it to correct an off-centre camera.
     heading_rows: float = 0.15  # the path direction is measured over this length (image heights) at the target
 
-    # --- steering (D17): steer = kp*e + kh*heading + kd*de/dt, wheel = 50 + 50*steer ---
+    # --- steering: steer = kp*e + kh*heading + kd*de/dt, wheel = 50 + 50*steer ---
     kp: float = 1.0  # gain on the horizontal offset of the target point
     kh: float = 0.5  # gain on the direction of the path at the target point
     kd: float = 0.02  # gain on the rate of change of the offset (per second); damps oscillations
@@ -60,18 +60,18 @@ class ControllerConfig:
     wheel_min: int = 0  # steering limits (narrow them if the real car's servo needs it)
     wheel_max: int = 100
     smoothing_tau: float = 0.06  # s; time constant of the exponential smoothing of the wheel (0 = none)
-    max_wheel_rate: float = 250.0  # wheel points per second (10 points per frame at 25 fps, D18)
+    max_wheel_rate: float = 250.0  # wheel points per second (10 points per frame at 25 fps)
 
-    # --- speed (D17) ---
+    # --- speed ---
     max_speed: float = 60.0  # % ; also settable at runtime (web app, D5)
     min_speed: float = 20.0  # % ; slowest speed while following the line (the car must keep moving)
     k_steer_slow: float = 0.6  # speed reduction per unit of |wheel - 50| / 50
     k_curve_slow: float = 0.4  # speed reduction per unit of path bend ahead (90 degrees = 1)
     low_confidence_speed: float = 0.6  # speed factor when confidence -> 0 (1.0 at full confidence)
-    accel: float = 60.0  # max speed increase, % per second (gradual start, D18)
+    accel: float = 60.0  # max speed increase, % per second (gradual start)
     decel: float = 250.0  # max speed decrease, % per second (slowing down is allowed to be fast)
 
-    # --- line lost: SEARCH then STOPPED (D13) ---
+    # --- line lost: SEARCH then STOPPED (see docs/pilot/controller_notes.md) ---
     search_s: float = 1.0  # search for the line this long, then stop
     search_speed: float = 20.0  # % ; slow speed while searching (never faster than when the line was lost)
     search_turn: float = 30.0  # wheel points from 50 towards the side of the line (30 -> wheel 20 or 80)...

@@ -1,4 +1,4 @@
-"""The real PILOT driver: dashed-line detector + steering/speed controller (R2, D1, D17).
+"""The real PILOT driver: dashed-line detector + steering/speed controller (R2, D1).
 
 WORLD imports this class (``from src.pilot.lane_pilot import LanePilot``) and runs it in the loop of
 the contract: ``pilot.reset()`` then ``pilot.process(frame)`` for each frame.
@@ -15,7 +15,7 @@ from src.pilot.lane_detector import LaneDetector, LaneDetectorConfig, LaneEstima
 
 @dataclass
 class LanePilotConfig:
-    """All pilot parameters: vision + control (one object to save / tune, D3, D20)."""
+    """All pilot parameters: vision + control (one object to save / tune, D3)."""
 
     detector: LaneDetectorConfig = field(default_factory=LaneDetectorConfig)
     controller: ControllerConfig = field(default_factory=ControllerConfig)

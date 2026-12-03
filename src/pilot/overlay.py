@@ -1,4 +1,4 @@
-"""Draw the pilot's decision on a camera image (R13, R14, D23): yellow path + wheel/speed text."""
+"""Draw the pilot's decision on a camera image (R13, R14, SRS FR-08): yellow path + wheel/speed text."""
 
 from __future__ import annotations
 

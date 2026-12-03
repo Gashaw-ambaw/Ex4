@@ -1,6 +1,6 @@
 """Recorded FPV video as a :class:`FrameSource` (offline mode: every frame, as fast as possible).
 
-Real-time playback with frame dropping (D7, D21) will be added when the live loop needs it;
+Real-time playback with frame dropping (D7) will be added when the live loop needs it;
 for writing an overlay video every frame is wanted.
 """
 
