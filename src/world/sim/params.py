@@ -1,0 +1,31 @@
+"""All simulator numbers in one place. Real-car values stay ESTIMATE until we measure the car."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class SimParams:
+    # Mat (USER: product size) and texture resolution.
+    track_w_cm: float = 152.0
+    track_h_cm: float = 101.0
+    px_per_cm: int = 10
+    # Camera: FITTED on the start frame of a real K6 video; to be re-fitted on the car.
+    cam_height_cm: float = 3.3
+    cam_pitch_deg: float = -0.7
+    cam_fov_deg: float = 98.2
+    lens_k1: float = 0.37  # barrel distortion
+    img_w: int = 640
+    img_h: int = 360
+    # Car: ESTIMATE until measured on the real car.
+    wheelbase_cm: float = 6.0
+    max_steer_deg: float = 30.0
+    speed_max_cm_s: float = 60.0
+    cmd_delay_ms: int = 100  # D8 bound for camera-to-motor delay
+    control_hz: int = 20  # heartbeat of the lecturer's car-control code
+    # Image look: ESTIMATE, tuned against real K6 video.
+    blur_sigma: float = 0.8
+    exposure: float = 0.9
+    gamma: float = 1.8
+    noise_sigma: float = 4.0
+    supersample: int = 2
+    seed: int = 1
