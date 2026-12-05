@@ -60,5 +60,12 @@ Why: a simple, same command on macOS and Windows.
 It is not committed to the public repository. The shared reference is `docs/requirements.md`.
 Why: the statement belongs to the lecturer.
 
+## D37 — Our own OpenCV simulator
+The K6 mat is simulated by our own small OpenCV simulator in `src/world/sim/` (Donkey Car and tinycarlo were tried and rejected).
+Car values used so far are temporary estimates until measured on the real car: max steering 30 deg, wheelbase 6 cm,
+top speed 60 cm/s, camera-to-motor delay 100 ms. Camera values (height 3.3 cm, pitch -0.7 deg, field of view 98.2 deg,
+lens K1 0.37) were fitted on the real K6 video.
+Why: neither ready-made simulator loads our mat; the car values change as soon as we measure them.
+
 ---
 The earlier, longer version (with the proposals that were not agreed) is in git history: commit `30ee9a6`.

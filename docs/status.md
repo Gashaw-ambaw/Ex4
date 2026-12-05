@@ -23,11 +23,11 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-03 | B | Chose our own OpenCV simulator (K6 mat only). Throwaway spike: camera calibrated on the K6 video; `LaneDetector` finds the line in 97-100% of simulator frames (99-100% on real K6). Not in the repo yet |
 | 2026-12-03 | B | Closed loop: `LanePilot` leaves the road at the first right corner at every speed (2-40%); wheel saturates, simulated steering limit unknown. A Pure Pursuit test (temporary, `LaneDetector` unchanged) drove the whole track in the simulator |
 | 2026-12-04 | B | Spike: Pure Pursuit laps the track at 25% speed (57 s) but fails at 30% and above; detector path is a median 0.56 cm from the real dashes. Sweep: the maximum steering angle and the camera height decide success most (30-35 degrees or 2.3 cm height fail both controllers); one frame that sees the red-white curb as a line is what breaks 30%+ |
+| 2026-12-05 | B | Simulator moved to `src/world/sim/` (params, vehicle, renderer, track, lap, loop, `FrameSource`/`CommandSink` through the contract) with 39 new tests; `docs/world/simulation_review.md` written. Lap = whole snake, then the start strip. Pure Pursuit full lap depends on the noise seed (not on the mat format), so one run proves little. Needs `numpy` and `opencv-python` in requirements.txt (A to install) |
 
 ## Next
 | Who | What |
 |---|---|
-| B | Move the simulator into `src/world/sim/` with tests first (plan awaiting approval: params, vehicle, renderer, track, closed-loop runner), then write `docs/world/simulation_review.md` (To-Do 4) |
 | Both | Measure on the real car (not possible in the coming days). Order of importance from the simulator sweep: maximum steering angle, camera height, wheelbase, camera-to-motor delay |
 | B | Send A the simulator findings (steering saturates in corners, detector is fine); A decides what to change in `controller.py` |
 | B | `docs/sdd.md`, `docs/use_cases.md`, `docs/testing.md` |

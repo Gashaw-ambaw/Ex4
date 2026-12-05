@@ -1,0 +1,45 @@
+# Simulation review (WORLD)
+
+## Choice
+Our own small OpenCV simulator of the K6 mat, in `src/world/sim/`. It plugs into the frozen contract
+(`FrameSource` / `CommandSink`), so the same pilot code runs on the real car and in the simulator (FR-10).
+
+Rejected: Donkey Car and tinycarlo. Both were tried on Windows. Neither can load our K6 mat or the second track,
+and both would need a larger adapter than writing the renderer ourselves.
+
+## How it works
+- Camera: flat floor, pinhole plus barrel distortion, from `SimParams` (height, pitch, field of view, K1).
+- Car: kinematic bicycle model plus a command delay queue.
+- Track: mat image (`assets/mat.jpg`, 10 px/cm), road mask, 16 route checkpoints, start strip.
+- Lap: all checkpoints in order, then back into the start strip. The short loop does not count.
+- `drive(sim, pilot)` runs the loop and returns a score (distance, off-road time, checkpoints, full lap).
+
+## What is measured and what is guessed
+| Value | Status |
+|---|---|
+| Camera height 3.3 cm, pitch -0.7 deg, field of view 98.2 deg, K1 0.37 | Fitted on the real K6 video |
+| Max steering 30 deg, wheelbase 6 cm, top speed 60 cm/s, delay 100 ms | ESTIMATE, not measured on the car |
+| Blur, exposure, gamma, noise | Tuned by eye to the real frames |
+| Carpet texture, lighting changes | Not simulated |
+
+## How close to reality
+- `LaneDetector` finds the line in 97-100% of simulator frames and 99-100% of real K6 frames.
+- Detected path vs the real dashes: median 0.56 cm (the 90th percentile, 5.4 cm, is an upper bound).
+- Sharpness: real median 424, simulator 314 (inside the real 10th-90th percentile range 133-697).
+
+## Known gaps
+- The closed loop is brittle. A temporary Pure Pursuit controller completed one lap only at 25% speed, and
+  only for some noise seeds (a six-run check with seeds 2-4 gave no full lap, with the lossless or the JPEG mat).
+  So a single successful run proves little; compare several seeds.
+- At 30% speed and above, the first corner fails: one frame reads the red-white curb as the line, then the
+  100 ms delay does not leave time to recover.
+- The lap route and direction are not confirmed by the lecturer.
+- No true centerline ground truth, so detector accuracy is an upper bound.
+
+## What to measure on the car (most important first)
+1. Maximum steering angle (largest effect in the sensitivity sweep).
+2. Camera height.
+3. Wheelbase.
+4. Delay from camera to motor.
+
+Then put the values in `SimParams` and re-run the lap check.
