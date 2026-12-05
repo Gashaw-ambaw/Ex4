@@ -1,4 +1,4 @@
-"""Shared contract between the PILOT zone and the WORLD zone (see docs/contract.md).
+"""Shared contract between the PILOT zone and the WORLD zone (see contract.md).
 
 PILOT turns one camera image into one driving command; WORLD provides the images
 (recorded video, simulator, real car) and receives the commands. These types are the

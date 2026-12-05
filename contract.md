@@ -1,6 +1,6 @@
 # PILOT / WORLD contract
 
-**Status: VALIDATED by both teammates (2026-12-02).** Code: [`src/common/contract.py`](../src/common/contract.py).
+**Status: VALIDATED by both teammates (2026-12-02).** Code: [`src/common/contract.py`](src/common/contract.py).
 Kept minimal on purpose: it grows only when both teammates agree (small separate commit, code + this page).
 
 - **PILOT** = the driver: **image in → command out** (vision, control, overlay drawing, race CSV).
