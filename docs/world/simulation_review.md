@@ -19,15 +19,20 @@ and both would need a larger adapter than writing the renderer ourselves.
 |---|---|
 | Camera height 3.3 cm, pitch -0.7 deg, field of view 98.2 deg, K1 0.37 | Fitted on the real K6 video |
 | Max steering 30 deg, wheelbase 6 cm, top speed 60 cm/s, delay 100 ms | ESTIMATE, not measured on the car |
+| Max steering 45 deg | ESTIMATE, temporary. Used in the lap runs under "Known gaps", not the `SimParams` default (30 deg) |
 | Blur, exposure, gamma, noise | Tuned by eye to the real frames |
 | Carpet texture, lighting changes | Not simulated |
 
 ## How close to reality
+All numbers here are MEASURED in the spike runs (private notes, not in git).
 - `LaneDetector` finds the line in 97-100% of simulator frames and 99-100% of real K6 frames.
 - Detected path vs the real dashes: median 0.56 cm (the 90th percentile, 5.4 cm, is an upper bound).
-- Sharpness: real median 424, simulator 314 (inside the real 10th-90th percentile range 133-697).
+- Sharpness: real median 424 (39 real frames), simulator 314 (inside the real 10th-90th percentile range 133-697).
 
 ## Known gaps
+- The lap results below were measured with max steering 45 deg (temporary). With the current `SimParams`
+  (30 deg) both controllers (`LanePilot` and Pure Pursuit) leave the road after about 94 cm, so no lap is completed.
+  All results are single runs, not averages.
 - The closed loop is brittle. A temporary Pure Pursuit controller completed one lap only at 25% speed, and
   only for some noise seeds (a six-run check with seeds 2-4 gave no full lap, with the lossless or the JPEG mat).
   So a single successful run proves little; compare several seeds.
