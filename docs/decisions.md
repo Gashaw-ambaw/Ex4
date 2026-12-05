@@ -8,7 +8,7 @@ Only what both of us agreed on. Short on purpose: it starts small and grows.
   only if the other one is affected.
 
 ## D1 — The car follows the dashed middle line
-The car drives centered on the black dashed line in the middle of the road.
+The car drives centered on the dashed line in the middle of the road.
 Why: one clear feature for both the overlay and the control; the assignment asks for "the middle line".
 
 ## D2 — The yellow line

@@ -32,5 +32,4 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | B | Send A the simulator findings (steering saturates in corners, detector is fine); A decides what to change in `controller.py` |
 | B | `docs/sdd.md`, `docs/use_cases.md`, `docs/testing.md` |
 | A | (A fills in) |
-| Both | Fix D1/D2 wording: the center line is white on the colored mat, black on the white board |
 | Both | Review `src/common/contract.py` together, then freeze it |

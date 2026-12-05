@@ -78,7 +78,7 @@ Test: the planned test case in [testing](testing.md); "Gap" = no test can be def
 | NFR-03 | The car completes one loop in under `LOOP_MAX_SEC` (60 s) without lane departure. | M | assignment | TC-18 |
 | NFR-04 | The car completes as many loops as possible in `RACE_SEC` (60 s) without lane departure. | S | assignment | TC-19 |
 | NFR-05 | Every tunable number is a named parameter in the parameter file; no unnamed numbers in the code. | M | lecturer | TC-20 |
-| NFR-06 | Both track looks work, and a changed look needs only parameter changes, no code change: (1) black road with white or yellow edges and a dashed center line; (2) white track with black edges and a black dashed center line. | M | lecturer | TC-21 |
+| NFR-06 | A changed track look needs only parameter changes, no code change (the colors and the light/dark polarity of the line are parameters). Looks to cover: (1) dark road with white or yellow edges and a dashed center line (the K6 mat, the only look the simulator reproduces, D37); (2) white track with black edges and a black dashed center line (some local videos). | M | lecturer | TC-21 |
 | NFR-07 | The simulation is close to the real car in image and in motion. Measure: OPEN. | M | assignment, decision D6 | Gap |
 | NFR-08 | A non-CS student can install and run the system using only the README, on macOS and on Windows. | M | assignment, README | TC-23 |
 
