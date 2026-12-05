@@ -23,7 +23,7 @@ come from and where commands go: a recorded video, the simulator, or the real ca
 
 | Shared file | Main writer |
 |---|---|
-| `README.md` (problem, scope, setup, Drive links) | Teammate A |
+| `README.md` (problem, scope, setup, Drive links) | Both (each edits the parts of their zone) |
 | `docs/srs.md` | Teammate B |
 | `docs/testing.md` | Teammate B |
 | `contract.md` (the contract in words; frozen, see section 2) | Both — change only by agreement |

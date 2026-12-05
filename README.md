@@ -16,14 +16,18 @@ a simulator, race recording (original video, overlay video, CSV), a simple smart
 **Out:** reverse, any human control during a race, extra sensors, other car models.
 
 ## Setup
-TODO (after the first working code). Will give the commands for macOS and Windows.
+TODO (after the first working code). The environment commands for macOS and Windows are in [CONTRIBUTING](CONTRIBUTING.md) section 6.
 
 ## Data (Drive links)
 - FPV videos: TODO
 - Race videos: TODO
 
 ## Docs
-[CONTRIBUTING](CONTRIBUTING.md) · [Requirements](docs/requirements.md) · [Decisions](docs/decisions.md)
+- Start here: [Status](docs/status.md) · [CONTRIBUTING](CONTRIBUTING.md) (who owns what, git routine)
+- What and why: [Requirements](docs/requirements.md) · [SRS](docs/srs.md) · [Use cases](docs/use_cases.md) · [SoW](docs/sow.md) · [Decisions](docs/decisions.md)
+- How: [SDD](docs/sdd.md) · [Contract](contract.md) · [Simulation review](docs/world/simulation_review.md)
+- Checks: [Testing](docs/testing.md) · [Benchmark](docs/benchmark.md)
+- How we use AI: [AI_USAGE](AI_USAGE.md)
 
 ## Results
 TODO
