@@ -3,7 +3,7 @@
 ## 1 Introduction
 
 **Purpose.** This document says exactly what the system must do. It is written for developers and testers.
-How it is done goes in the design document ([SDD](sdd.md), planned). Why a choice was made goes in [decisions](decisions.md).
+How it is done goes in the design document ([SDD](sdd.md)). Why a choice was made goes in [decisions](decisions.md).
 
 **Scope.** See the [README](../README.md) (problem and scope).
 
@@ -19,15 +19,14 @@ How it is done goes in the design document ([SDD](sdd.md), planned). Why a choic
 - **Parameter file:** the external, documented file that holds every tunable value.
 
 **References:** [README](../README.md) · [decisions](decisions.md) · [requirements](requirements.md) (quotes from the
-assignment) · [SDD](sdd.md) (design, planned) · [testing](testing.md) (test cases TC-nn) ·
-use cases: `docs/use_cases.md` (planned).
+assignment) · [SDD](sdd.md) (design) · [testing](testing.md) (test cases TC-nn) ·
+[use cases](use_cases.md) · [SoW](sow.md) (deliverables and milestones).
 
 ## 2 Overall description
 
 - **Product perspective:** a program on a laptop that sits between a frame source and a command sink. The same
   program drives the simulator and the real car.
-- **User classes:** operator (a non-CS student who starts and stops a run); developers; testers and course staff
-  (who check the races and count the loops).
+- **User classes:** operator, developer, course staff. See [use cases](use_cases.md), Actors.
 - **Operating environment:** a normal student laptop, macOS or Windows.
 - **Constraints:** no human in the loop during a run; no reverse; every tunable value lives in the parameter file;
   keep it simple (KISS).
