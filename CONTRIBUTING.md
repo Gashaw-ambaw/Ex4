@@ -24,15 +24,17 @@ come from and where commands go: a recorded video, the simulator, or the real ca
 | Shared file | Main writer |
 |---|---|
 | `README.md` (problem, scope, setup, Drive links) | Teammate A |
-| `docs/srs.md` | Teammate A |
+| `docs/srs.md` | Teammate B |
 | `docs/testing.md` | Teammate B |
+| `contract.md` (the contract in words; frozen, see section 2) | Both — change only by agreement |
+| `AI_USAGE.md` (how we use AI) | Both — each adds own rows |
 | `run.py` (connects a frame source, the pilot and a command sink) | Teammate B |
 | `docs/decisions.md` | Both — add new entries at the end; change or remove an old one only when both of us agree |
 
 ## 2. The contract (`src/common/`)
 
 `src/common/` defines what passes between the zones: the lane estimate, the wheel/speed command, and the frame
-source / command sink interfaces. It is written together **before any zone code**, then **frozen**: changing it needs
+source / command sink interfaces. [`contract.md`](contract.md) describes it in words. It is written together **before any zone code**, then **frozen**: changing it needs
 the OK of both of us, because both zones depend on it.
 
 Until the other zone is ready, each side uses a simple stand-in (PILOT: a placeholder controller; WORLD: the lane
