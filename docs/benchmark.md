@@ -1,15 +1,76 @@
 # Benchmark
 
-Purpose: how we score a run, in the simulator and on real videos (assignment To Do 7).
+Purpose: how we score a run, in the simulator and on real videos (assignment To Do 7, SRS FR-15).
+It proposes a metric for B.4 (open until the user and the lecturer confirm).
+We do not train a neural network. "Training" means tuning the controller's parameters (D3).
 
 ## Metrics
-TBD
+
+**Success (the final goal):** one full lap, 0 departures, in under 60 s (assignment, SRS NFR-03).
+Called a *clean lap* below. Faster is better, but the only time target for now is 60 s.
+
+**Departure:** the car leaves the road: it crosses the solid edge line or goes onto the shoulder.
+The lecturer has not confirmed this (SRS B.1, open). Until then the simulator uses `Track.on_road(x, y)`:
+one point (the car position) against `road_mask.png`. It does not check the wheels. ESTIMATE.
+
+The simulator only measures. Coming back to the road is the controller's job. A run stops when the car
+has been off the road for 0.75 s in a row (`stop_off_road_s`, code default, ESTIMATE). A stopped run has no
+`lap_time_s`, so it is never a clean lap.
+
+### Simulator, per run (fields of `RunScore`, `src/world/sim/loop.py`)
+| Metric | Field | Better | Requirement / test |
+|---|---|---|---|
+| Clean lap | `full_lap`, `lap_time_s` < 60, `departures` = 0 | yes | NFR-03 / TC-18 |
+| Departures | `departures` (planned: not in `RunScore` yet; +1 each time the car goes from road to off-road) | lower | FR-15 / TC-15 |
+| Time off the road | `offroad_s` | lower (the car comes back faster) | FR-15 / TC-15 |
+| Progress | `checkpoints_passed` of 16 (MEASURED: `src/world/sim/assets/route_checkpoints.csv`) | higher | FR-15 / TC-15 |
+
+A lap = all 16 checkpoints in order, then back into the start strip. The direction and this lap
+definition are not confirmed by the lecturer.
+
+### Ranking a parameter set (over the fixed seeds)
+1. Number of clean laps. Higher wins. Equal: next rule.
+2. Median departures. Lower wins. Equal: next rule.
+3. Median `offroad_s`. Lower wins. Equal: next rule.
+4. Median `checkpoints_passed`. Higher wins.
+
+Lap time is only checked against 60 s; it is not used to rank.
+
+### Real videos
+No car position is known in a recorded video, so we cannot count departures there. It is a sanity check, not a
+driving score.
+- Required: share of frames where the line is found (`line_found` of the pilot output, `src/common/contract.py`).
+  In the simulator the same share is `line_found_frames / frames`.
+- For tracking only: median change of wheel % between frames. There is no "correct" value; we only compare
+  parameter sets with each other.
+
+Earlier spike: line found in 97-100% of simulator frames and 99-100% of real K6 frames (reported in
+[status](status.md), 2026-12-03; the spike is not in the repo, so it is not reproducible yet).
 
 ## Fixed video set
-TBD
+- **Simulator:** seeds 1..5 (N = 5, ESTIMATE; to be measured). A seed fixes the random noise of a run (image noise,
+  small steering jitter). The same seed gives the same run. One seed proves little: a full lap with Pure Pursuit
+  depends on the noise seed (see [status](status.md), 2026-12-05).
+- **Real videos:** the K6 recordings in `local/video` (git-ignored). The exact list is agreed with A (open).
 
 ## Tuning instead of training (D3)
-TBD
+Manual for now. The script that prints the table comes later (planned, with tests, not written yet).
+1. Run the fixed seeds with the current parameters. Record the ranking numbers.
+2. Change one parameter.
+3. Run the same seeds. Keep the change only if the ranking improves.
+4. Run the real videos as a sanity check.
+
+## Accepting a change
+A code change is accepted only if its simulator ranking is not worse than the last row in Results
+(rule 2 of the test plan, [test plan](test_plan.md)).
 
 ## Results
-TBD
+| Parameter set | Clean laps / N | Departures (median) | `offroad_s` (median) | Checkpoints (median) | Line found, real (`line_found` frames / all frames) |
+|---|---|---|---|---|---|
+| (no run yet) | | | | | |
+
+## Open
+- B.1: what counts as a departure (lecturer).
+- The list of real videos, and who records the race videos (D22 vs R33/R34, see [test plan](test_plan.md) TC-11, TC-12).
+- N seeds: measure how many are needed for a stable result.
+- `departures` is not in `RunScore` yet (WORLD code change, test first).
