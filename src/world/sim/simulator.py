@@ -17,21 +17,23 @@ class Simulator:
         self.p = params or SimParams()
         self.track = track or Track(self.p)
         self.renderer = Renderer(self.p, self.track.mat)
-        self.vehicle = Vehicle(self.p)
+        self.vehicle = Vehicle(self.p)  # the car model (steering, speed, command delay)
         self.reset()
 
     def reset(self) -> None:
         self.vehicle.reset(*self.track.start_pose)
-        self.index = 0
-        self.closed = False
+        self.index = 0  # number of steps done so far = frame number
+        self.closed = False  # True when the stream has ended
         self.sent: list[Command] = []
         self.path: list[tuple[float, float, float]] = [self.track.start_pose]  # x, y, heading after each step
 
     def view(self) -> Frame:
+        # What the car camera sees now, drawn from the mat at the car position.
         v = self.vehicle
         return Frame(image=self.renderer.render(v.x, v.y, v.th), index=self.index, timestamp=self.index / self.p.control_hz)
 
     def apply(self, command: Command) -> None:
+        # One control step: move the car, then remember the command and the new position.
         self.vehicle.step(command.wheel, command.speed)
         self.sent.append(command)
         self.index += 1
@@ -39,6 +41,8 @@ class Simulator:
 
 
 class SimFrameSource(FrameSource):
+    """Gives the pilot the simulated camera frames, like the real car camera will."""
+
     def __init__(self, sim: Simulator) -> None:
         self.sim = sim
 
@@ -50,13 +54,17 @@ class SimFrameSource(FrameSource):
 
 
 class SimCommandSink(CommandSink):
+    """Takes the pilot commands and moves the simulated car, like the real car sink will."""
+
     def __init__(self, sim: Simulator) -> None:
         self.sim = sim
+        self.stopped = False  # own flag: STOP must not depend on whether the source was closed first
 
     def send(self, command: Command, frame: Frame) -> None:
         self.sim.apply(command)
 
     def close(self) -> None:
-        if not self.sim.closed:
-            self.sim.apply(STOP)  # safety: a sink that moves the car sends STOP first
+        if not self.stopped:
+            self.sim.apply(STOP)  # safety: a sink that moves the car sends STOP first, once
+            self.stopped = True
         self.sim.closed = True

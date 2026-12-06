@@ -39,6 +39,7 @@ def test_a_driving_command_moves_the_car_after_the_delay():
 
 
 def test_closing_the_sink_sends_stop_and_ends_the_stream():
+    # After driving at full speed, close() must send STOP and the source must return None (end of stream).
     sim, source, sink = make()
     for _ in range(DELAY_STEPS + 5):
         sink.send(Command(50, 100), source.latest())
@@ -46,6 +47,26 @@ def test_closing_the_sink_sends_stop_and_ends_the_stream():
     sent = sim.sent[-1]
     assert sent == STOP
     assert source.latest() is None
+
+
+def test_closing_the_source_first_still_sends_stop():
+    # The contract closes the source and the sinks on exit, in any order. STOP must not depend on the order.
+    sim, source, sink = make()
+    for _ in range(DELAY_STEPS + 5):
+        sink.send(Command(50, 100), source.latest())
+    source.close()  # source first: this used to make the sink skip STOP
+    sink.close()
+    assert sim.sent[-1] == STOP
+
+
+def test_closing_the_sink_twice_sends_stop_only_once():
+    # A second close() must not add another command.
+    sim, source, sink = make()
+    sink.send(Command(50, 100), source.latest())
+    sink.close()
+    count = len(sim.sent)
+    sink.close()
+    assert len(sim.sent) == count
 
 
 def test_the_returned_frame_image_is_a_fresh_array_each_time():
