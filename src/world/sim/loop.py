@@ -13,15 +13,18 @@ from .simulator import SimCommandSink, SimFrameSource, Simulator
 
 @dataclass
 class RunScore:
+    """The result of one run. Every field is filled in by drive() below."""
+
     frames: int = 0
     distance_cm: float = 0.0
     time_s: float = 0.0
-    offroad_s: float = 0.0
+    offroad_s: float = 0.0  # total time the car spent off the road
     first_off_cm: float | None = None  # distance driven when the car first left the road
     checkpoints_passed: int = 0
     full_lap: bool = False
     lap_time_s: float | None = None
     line_found_frames: int = 0  # frames where the pilot saw the line
+    departures: int = 0  # times the car went from on the road to off the road (B.1 is open: uses Track.on_road)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -33,9 +36,10 @@ def drive(sim: Simulator, pilot: Pilot, max_frames: int = 2000, stop_off_road_s:
     source, sink = SimFrameSource(sim), SimCommandSink(sim)
     lap = LapTracker(sim.track)
     score = RunScore()
-    off_run = 0
+    off_run = 0  # frames in a row off the road
     pilot.reset()
     for _ in range(max_frames):
+        # One step: camera frame in, pilot decides, command goes to the simulated car.
         frame = source.latest()
         if frame is None:
             break
@@ -43,6 +47,7 @@ def drive(sim: Simulator, pilot: Pilot, max_frames: int = 2000, stop_off_road_s:
         px, py, _ = sim.path[-1]
         sink.send(out.command, frame)
         x, y, _ = sim.path[-1]
+        # Score this step: time, distance, lap progress.
         score.frames += 1
         score.time_s = score.frames / hz
         score.distance_cm += math.hypot(x - px, y - py)
@@ -50,10 +55,13 @@ def drive(sim: Simulator, pilot: Pilot, max_frames: int = 2000, stop_off_road_s:
         lap.update(x, y, score.time_s)
         if lap.done:
             break
+        # Off-road check: count departures and time off the road, stop the run if it lasts too long.
         if sim.track.on_road(x, y):
             off_run = 0
         else:
             off_run += 1
+            if off_run == 1:  # first frame off the road = one departure
+                score.departures += 1
             score.offroad_s += 1 / hz
             if score.first_off_cm is None:
                 score.first_off_cm = score.distance_cm
