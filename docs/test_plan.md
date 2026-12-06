@@ -16,7 +16,7 @@ Purpose: how we know that each requirement in the [SRS](srs.md) works (assignmen
 - **Environment:** macOS and Windows laptops. Tests need `numpy` and `opencv-python` (see Risks). The car comes only after prerequisites (a) and (b).
 - **Test data:** synthetic frames, a few real frames saved with the tests, the simulator, and the fixed video set (named in [benchmark](benchmark.md), not yet chosen).
 - **Entry:** the requirement exists in the SRS. **Exit:** every Must requirement is Passed, or is a Gap with a reason.
-- **Accepting a code change** (assignment To Do 8): (1) all pytest tests pass; (2) the simulator benchmark score is not worse than the last recorded score (blocked by B.4: the metric is open, and the video set in [benchmark](benchmark.md) is TBD); (3) someone else, a teammate or another AI model, reads the diff.
+- **Accepting a code change** (assignment To Do 8): (1) all pytest tests pass; (2) the simulator benchmark score is not worse than the last recorded score (the rule is in [benchmark](benchmark.md); the metric is proposed, B.4 is open until confirmed, and the real video list is TBD); (3) someone else, a teammate or another AI model, reads the diff.
 - **Roles and schedule:** A writes and runs the tests in `tests/pilot/`, B in `tests/world/`; the two of us run the acceptance tests together. Dates are in [SoW](sow.md) section 4 (ESTIMATE).
 - **Tunable values:** a test never hides a magic number; thresholds come from the parameter file (NFR-05).
 - **Risks:** no car yet (ESTIMATE: it comes after 2026-12-08); the simulator has no closeness measure (B.3); `opencv-python` is in `requirements.txt` but not installed on B's machine, so no pytest run has happened yet.
@@ -41,7 +41,7 @@ Columns: **Verifies** = SRS id; **Status** = *Written* (a pytest test exists; **
 | TC-12 | FR-12 | Acceptance | do a race | overlay video file saved | Planned; same open question as TC-11 |
 | TC-13 | FR-13 | System | run on a video, read the CSV | `time, frame, wheel, speed`, one row per original frame | Planned; the per-video CSV in `overlay_video.py` has no test yet |
 | TC-14 | FR-14 | Unit | add a debug column | the four required columns stay first | Planned |
-| TC-15 | FR-15 | System | change a parameter, rerun the simulator and the real videos | a benchmark score for each run | Blocked by B.4 (no metric) |
+| TC-15 | FR-15 | System | change a parameter, rerun the simulator and the real videos | a benchmark score for each run | Planned: metric proposed in [benchmark](benchmark.md) (B.4 open until confirmed); `departures` is not in `RunScore` yet |
 | TC-16 | NFR-01 | Unit | time detection + control + overlay per frame | at least `MIN_FPS` (20 fps, D8) | Written: `test_real_time_budget_on_real_frame`, `test_lane_pilot_budget` (limit 25 ms per frame, ESTIMATE, a stricter margin than the 50 ms that 20 fps allows); to repeat on the race laptop |
 | TC-17 | NFR-02 | Integration | time from frame arrival to command sent | below `MAX_LATENCY_MS` (100 ms, D8) | Planned: the full path (camera to motor); the per-frame tests of TC-16 cover processing only |
 | TC-18 | NFR-03 | System, Acceptance | one loop first in the simulator, then on the car (two runs, one result each) | under `LOOP_MAX_SEC` (60 s, assignment), no lane departure | Blocked by B.1 (lane departure) and B.5 (loop counting); lap counting in the simulator: `test_lap.py` |

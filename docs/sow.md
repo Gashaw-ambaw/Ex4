@@ -19,7 +19,7 @@ Purpose: what we deliver, when, and how each deliverable is accepted. Problem an
 | 4 | Simulator close to the real video (4) | src/world/sim/ | NFR-07; blocked by B.3 (no measure yet) |
 | 5 | Control loop in the simulator (5) | src/, run.py | FR-10, NFR-03; blocked by B.1 (what is a lane departure) |
 | 6 | Overlay on real FPV video (6) | src/pilot/ | FR-07, FR-08, FR-09 |
-| 7 | Training and benchmark (7) | docs/benchmark.md | FR-15; blocked by B.4 (no metric yet) |
+| 7 | Training and benchmark (7) | docs/benchmark.md | FR-15; metric proposed, B.4 open until confirmed |
 | 8 | Testing strategy (8) | docs/test_plan.md | every TC the SRS names is in the table (TC-01 to TC-24) |
 | 9 | Races: original video, overlay video, CSV (9) | Drive link, outputs/races/ | FR-11, FR-12, FR-13; blocked by B.5 (loop counting) |
 | 10 | Recorded demo in class (10) | recording | one loop live in under 60 s (assignment), NFR-03; blocked by B.1, B.5 |

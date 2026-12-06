@@ -92,6 +92,6 @@ Parameter names used in all documents: `WHEEL_STRAIGHT` (50), `MIN_FPS` (20), `M
 1. Lane departure: what exactly counts as leaving the lane (question to the lecturer).
 2. Smartphone app: how the phone connects to the laptop while the laptop is on the car's WiFi (question to the lecturer).
 3. Simulation closeness (NFR-07): how it is measured.
-4. Benchmark score (FR-15): which metric.
+4. Benchmark score (FR-15): a metric is proposed in [benchmark](benchmark.md); open until confirmed (it depends on B.1).
 5. Loop counting in a race: who counts and where the start line is.
 6. Mapping of wheel % and speed % to the real car's command values (after receiving the car).
