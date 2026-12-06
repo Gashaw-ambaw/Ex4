@@ -26,13 +26,14 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-05 | B | Simulator moved to `src/world/sim/` (params, vehicle, renderer, track, lap, loop, `FrameSource`/`CommandSink` through the contract) with 39 new tests; `docs/world/simulation_review.md` written. Lap = whole snake, then the start strip. Pure Pursuit full lap depends on the noise seed (not on the mat format), so one run proves little. Needs `numpy` and `opencv-python` in requirements.txt (A to install) |
 | 2026-12-05 | B | Fixed D1/NFR-06 wording (no line colour); CONTRIBUTING writer table. Added `contract.md` and `AI_USAGE.md` at the repo root. Wrote `sow.md`, `use_cases.md`, `sdd.md` (reviewed by doc-reviewer); `benchmark.md` is a skeleton |
 | 2026-12-06 | B | Wrote `docs/test_plan.md` (strategy + TC-01..TC-24, reviewed by doc-reviewer) in place of the empty `testing.md`; links updated in README, CONTRIBUTING, sow, srs. No test is marked Passed yet: pytest has not run (opencv not installed on B's machine) |
+| 2026-12-06 | B | Wrote `docs/benchmark.md` (reviewed by doc-reviewer). Proposed metric: clean lap (full lap, 0 departures, under 60 s), departures, time off the road, progress; fixed seeds 1..5 (ESTIMATE). B.4 stays open until confirmed. TC-15 is now Planned; `departures` is not in `RunScore` yet |
 
 ## Next
 | Who | What |
 |---|---|
 | Both | Measure on the real car (not possible in the coming days). Order of importance from the simulator sweep: maximum steering angle, camera height, wheelbase, camera-to-motor delay |
 | B | Send A the simulator findings (steering saturates in corners, detector is fine); A decides what to change in `controller.py` |
-| B | `docs/benchmark.md` (the test plan is written, tests marked Planned or Blocked come next) |
+| B | Add `departures` to `RunScore` (test first; needs `pip install -r requirements.txt` so pytest runs) |
 | Both | Decide who records the race videos (D22 says WORLD, requirements R33/R34 say PILOT) |
 | B | Later, from the doc-reviewer: owner column and the staff check of (a)+(b) in `sow.md`; `sdd.md` (video recorder row, overlay as a `run.py` step, "parameter file", note on `loop.py`); UC-2 precondition and a requirement trace table in `use_cases.md`; one home for open questions; contract "VALIDATED" vs "review and freeze" |
 | A | (A fills in) |
