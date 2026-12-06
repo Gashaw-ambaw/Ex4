@@ -23,17 +23,17 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-03 | B | Chose our own OpenCV simulator (K6 mat only). Throwaway spike: camera calibrated on the K6 video; `LaneDetector` finds the line in 97-100% of simulator frames (99-100% on real K6). Not in the repo yet |
 | 2026-12-03 | B | Closed loop: `LanePilot` leaves the road at the first right corner at every speed (2-40%); wheel saturates, simulated steering limit unknown. A Pure Pursuit test (temporary, `LaneDetector` unchanged) drove the whole track in the simulator |
 | 2026-12-04 | B | Spike: Pure Pursuit laps the track at 25% speed (57 s) but fails at 30% and above; detector path is a median 0.56 cm from the real dashes. Sweep: the maximum steering angle and the camera height decide success most (30-35 degrees or 2.3 cm height fail both controllers); one frame that sees the red-white curb as a line is what breaks 30%+ |
-| 2026-12-05 | B | Simulator moved to `src/world/sim/` (params, vehicle, renderer, track, lap, loop, `FrameSource`/`CommandSink` through the contract) with 39 new tests; `docs/world/simulation_review.md` written. Lap = whole snake, then the start strip. Pure Pursuit full lap depends on the noise seed (not on the mat format), so one run proves little. Needs `numpy` and `opencv-python` in requirements.txt (A to install) |
+| 2026-12-05 | B | Simulator moved to `src/world/sim/` (params, vehicle, renderer, track, lap, loop, `FrameSource`/`CommandSink` through the contract) with 39 new tests; `docs/world/simulation_review.md` written. Lap = whole snake, then the start strip. Pure Pursuit full lap depends on the noise seed (not on the mat format), so one run proves little. `numpy` and `opencv-python` are in requirements.txt |
 | 2026-12-05 | B | Fixed D1/NFR-06 wording (no line colour); CONTRIBUTING writer table. Added `contract.md` and `AI_USAGE.md` at the repo root. Wrote `sow.md`, `use_cases.md`, `sdd.md` (reviewed by doc-reviewer); `benchmark.md` is a skeleton |
-| 2026-12-06 | B | Wrote `docs/test_plan.md` (strategy + TC-01..TC-24, reviewed by doc-reviewer) in place of the empty `testing.md`; links updated in README, CONTRIBUTING, sow, srs. No test is marked Passed yet: pytest has not run (opencv not installed on B's machine) |
-| 2026-12-06 | B | Wrote `docs/benchmark.md` (reviewed by doc-reviewer). Proposed metric: clean lap (full lap, 0 departures, under 60 s), departures, time off the road, progress; fixed seeds 1..5 (ESTIMATE). B.4 stays open until confirmed. TC-15 is now Planned; `departures` is not in `RunScore` yet |
+| 2026-12-06 | B | Wrote `docs/test_plan.md` (strategy + TC-01..TC-24, reviewed by doc-reviewer) in place of the empty `testing.md`; links updated in README, CONTRIBUTING, sow, srs. pytest first ran later the same day (see the next rows) |
+| 2026-12-06 | B | Wrote `docs/benchmark.md` (reviewed by doc-reviewer). Proposed metric: clean lap (full lap, 0 departures, under 60 s), departures, time off the road, progress; fixed seeds 1..5 (ESTIMATE). B.4 stays open until confirmed. TC-15 is now Planned |
+| 2026-12-06 | B | First real pytest run after `pip install -r requirements.txt`: 94 passed. Added `departures` to `RunScore` (test first; +1 on each road to off-road change via `Track.on_road`; B.1 still open): 95 passed |
 
 ## Next
 | Who | What |
 |---|---|
 | Both | Measure on the real car (not possible in the coming days). Order of importance from the simulator sweep: maximum steering angle, camera height, wheelbase, camera-to-motor delay |
 | B | Send A the simulator findings (steering saturates in corners, detector is fine); A decides what to change in `controller.py` |
-| B | Add `departures` to `RunScore` (test first; needs `pip install -r requirements.txt` so pytest runs) |
 | Both | Decide who records the race videos (D22 says WORLD, requirements R33/R34 say PILOT) |
 | B | Later, from the doc-reviewer: owner column and the staff check of (a)+(b) in `sow.md`; `sdd.md` (video recorder row, overlay as a `run.py` step, "parameter file", note on `loop.py`); UC-2 precondition and a requirement trace table in `use_cases.md`; one home for open questions; contract "VALIDATED" vs "review and freeze" |
 | A | (A fills in) |

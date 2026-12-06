@@ -21,7 +21,7 @@ has been off the road for 0.75 s in a row (`stop_off_road_s`, code default, ESTI
 | Metric | Field | Better | Requirement / test |
 |---|---|---|---|
 | Clean lap | `full_lap`, `lap_time_s` < 60, `departures` = 0 | yes | NFR-03 / TC-18 |
-| Departures | `departures` (planned: not in `RunScore` yet; +1 each time the car goes from road to off-road) | lower | FR-15 / TC-15 |
+| Departures | `departures` (in `RunScore`; +1 each time the car goes from road to off-road) | lower | FR-15 / TC-15 |
 | Time off the road | `offroad_s` | lower (the car comes back faster) | FR-15 / TC-15 |
 | Progress | `checkpoints_passed` of 16 (MEASURED: `src/world/sim/assets/route_checkpoints.csv`) | higher | FR-15 / TC-15 |
 
@@ -73,4 +73,4 @@ A code change is accepted only if its simulator ranking is not worse than the la
 - B.1: what counts as a departure (lecturer).
 - The list of real videos, and who records the race videos (D22 vs R33/R34, see [test plan](test_plan.md) TC-11, TC-12).
 - N seeds: measure how many are needed for a stable result.
-- `departures` is not in `RunScore` yet (WORLD code change, test first).
+- `departures` counts each change from on-road to off-road with `Track.on_road`, until B.1 is answered.
