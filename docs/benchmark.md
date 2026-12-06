@@ -9,9 +9,10 @@ We do not train a neural network. "Training" means tuning the controller's param
 **Success (the final goal):** one full lap, 0 departures, in under 60 s (assignment, SRS NFR-03).
 Called a *clean lap* below. Faster is better, but the only time target for now is 60 s.
 
-**Departure:** the car leaves the road: it crosses the solid edge line or goes onto the shoulder.
-The lecturer has not confirmed this (SRS B.1, open). Until then the simulator uses `Track.on_road(x, y)`:
-one point (the car position) against `road_mask.png`. It does not check the wheels. ESTIMATE.
+**Departure:** half of the car is outside the road (lecturer, [D38](decisions.md)). We check it as: the car
+centre crossed the road edge. The simulator uses `Track.on_road(x, y)`: one point against `road_mask.png`.
+That point is the rear axle (the camera is also drawn there), about 3 cm behind the car centre (half the wheelbase,
+ESTIMATE). So a departure is counted a little late, until the centre is measured on the car.
 
 The simulator only measures. Coming back to the road is the controller's job. A run stops when the car
 has been off the road for 0.75 s in a row (`stop_off_road_s`, code default, ESTIMATE). A stopped run has no
@@ -48,13 +49,13 @@ Earlier spike: line found in 97-100% of simulator frames and 99-100% of real K6 
 [status](status.md), 2026-12-03; the spike is not in the repo, so it is not reproducible yet).
 
 ## Fixed video set
-- **Simulator:** seeds 1..5 (N = 5, ESTIMATE; to be measured). A seed fixes the random noise of a run (image noise,
-  small steering jitter). The same seed gives the same run. One seed proves little: a full lap with Pure Pursuit
+- **Simulator:** seeds 1..5 (N = 5, ESTIMATE; to be measured). A seed fixes the random noise of a run (image noise only;
+  the car model has no random part). The same seed gives the same run. One seed proves little: a full lap with Pure Pursuit
   depends on the noise seed (see [status](status.md), 2026-12-05).
 - **Real videos:** the K6 recordings in `local/video` (git-ignored). The exact list is agreed with A (open).
 
 ## Tuning instead of training (D3)
-Manual for now. The script that prints the table comes later (planned, with tests, not written yet).
+The script that prints the table rows is `python -m src.world.sim.bench` (`src/world/sim/bench.py`, tests in `tests/world/test_bench.py`).
 1. Run the fixed seeds with the current parameters. Record the ranking numbers.
 2. Change one parameter.
 3. Run the same seeds. Keep the change only if the ranking improves.
@@ -67,10 +68,24 @@ A code change is accepted only if its simulator ranking is not worse than the la
 ## Results
 | Parameter set | Clean laps / N | Departures (median) | `offroad_s` (median) | Checkpoints (median) | Line found, real (`line_found` frames / all frames) |
 |---|---|---|---|---|---|
-| (no run yet) | | | | | |
+| LanePilot, max speed 10% | 0 / 5 | 1 | 0.75 | 2 | - |
+| LanePilot, max speed 15% | 0 / 5 | 1 | 0.75 | 2 | - |
+| LanePilot, max speed 25% | 0 / 5 | 1 | 0.75 | 2 | - |
+
+### Run notes (what, how, result)
+**2026-12-06, first run (MEASURED, B).** Command: `python -m src.world.sim.bench` (seeds 1..5, `SimParams` defaults,
+`LanePilot` default config, only the max speed changed). Code: the commit that adds `bench.py`. One run per seed, stops
+after 60 s or when the car is off the road for 0.75 s.
+- All 15 runs ended the same way: one departure after 2 of 16 checkpoints (the first right corner), then the stop.
+- The seed barely matters here: runs differ by a few frames only (for example 300 to 305 frames at 10%).
+- Run time: 171 s (10%), 114 s (15%), 83 s (25%) for 5 seeds each, on B's laptop.
+- Meaning: this is the baseline. The cause is not known yet: the controller (PILOT) or the simulator values that are
+  still ESTIMATE (max steering angle, camera height). Pure Pursuit in the spike did a lap at 25% (see [status](status.md)).
 
 ## Open
-- B.1: what counts as a departure (lecturer).
+- B.1 is closed ([D38](decisions.md)). Left to do: measure the car centre on the car (P3.3).
+- Random steering jitter and camera shake: the car shakes in the real videos (uneven floor, size, balance), but the
+  simulator has none. Measure on the car or in the videos first, then add it as a separate step (ESTIMATE until then).
 - The list of real videos, and who records the race videos (D22 vs R33/R34, see [test plan](test_plan.md) TC-11, TC-12).
 - N seeds: measure how many are needed for a stable result.
-- `departures` counts each change from on-road to off-road with `Track.on_road`, until B.1 is answered.
+- `departures` counts each change from on-road to off-road with `Track.on_road` (rear-axle point, see Metrics).

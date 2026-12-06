@@ -67,5 +67,12 @@ top speed 60 cm/s, camera-to-motor delay 100 ms. Camera values (height 3.3 cm, p
 lens K1 0.37) were fitted on the real K6 video.
 Why: neither ready-made simulator loads our mat; the car values change as soon as we measure them.
 
+## D38 — What counts as leaving the road (lane departure)
+A departure is when half of the car is outside the road. Source: the lecturer (told by B; not in the assignment text).
+We check it as: the centre of the car crossed the road edge line. This check is our own choice.
+The simulator checks one point, the rear axle (the camera is also drawn there), about half a wheelbase (3 cm, ESTIMATE)
+behind the car centre. It is exact only after we measure the centre on the real car.
+Why: the lecturer gave the definition; the assignment only says "without getting out of the lane".
+
 ---
 The earlier, longer version (with the proposals that were not agreed) is in git history: commit `30ee9a6`.

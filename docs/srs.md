@@ -13,7 +13,7 @@ How it is done goes in the design document ([SDD](sdd.md)). Why a choice was mad
 - **Loop:** one full lap of the track, from the start line back to it.
 - **Wheel %:** steering command, 0-100. `WHEEL_STRAIGHT` (50) = straight, above = right, below = left.
 - **Speed %:** forward speed command, 0-100. 0 = stopped. No reverse.
-- **Lane departure:** OPEN (question to the lecturer, see Appendix B).
+- **Lane departure:** half of the car is outside the road (lecturer, [D38](decisions.md)).
 - **Frame source:** where frames come from (recorded video, simulator, real car).
 - **Command sink:** where commands go (simulator, real car).
 - **Parameter file:** the external, documented file that holds every tunable value.
@@ -89,7 +89,7 @@ Parameter names used in all documents: `WHEEL_STRAIGHT` (50), `MIN_FPS` (20), `M
 `LOOP_MAX_SEC` (60), `RACE_SEC` (60).
 
 ### B. Open items
-1. Lane departure: what exactly counts as leaving the lane (question to the lecturer).
+1. Lane departure: closed, see [D38](decisions.md). Left to do: measure the car centre on the real car.
 2. Smartphone app: how the phone connects to the laptop while the laptop is on the car's WiFi (question to the lecturer).
 3. Simulation closeness (NFR-07): how it is measured.
 4. Benchmark score (FR-15): a metric is proposed in [benchmark](benchmark.md); open until confirmed (it depends on B.1).

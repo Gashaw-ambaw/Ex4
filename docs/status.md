@@ -29,6 +29,7 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-06 | B | Wrote `docs/benchmark.md` (reviewed by doc-reviewer). Proposed metric: clean lap (full lap, 0 departures, under 60 s), departures, time off the road, progress; fixed seeds 1..5 (ESTIMATE). B.4 stays open until confirmed. TC-15 is now Planned |
 | 2026-12-06 | B | First real pytest run after `pip install -r requirements.txt`: 94 passed. Added `departures` to `RunScore` (test first; +1 on each road to off-road change via `Track.on_road`; B.1 still open): 95 passed |
 | 2026-12-06 | B | Fixed the STOP-order bug in `simulator.py` (test first): the sink now sends STOP once, even if the source was closed first. 97 passed. The matching line in `contract.md` (sinks close before the source) still needs A |
+| 2026-12-06 | B | Wrote `src/world/sim/bench.py` (+7 tests, 104 passed): runs seeds 1..5 and prints the Results rows. First run (MEASURED): LanePilot at 10, 15 and 25% leaves the road at the first right corner in all 15 runs (0 clean laps, 2 of 16 checkpoints). Departure defined by the lecturer (half of the car outside the road, D38); the simulator checks the rear axle, about 3 cm behind the centre (ESTIMATE) |
 
 ## Next
 | Who | What |
