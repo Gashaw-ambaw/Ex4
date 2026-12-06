@@ -25,7 +25,7 @@ come from and where commands go: a recorded video, the simulator, or the real ca
 |---|---|
 | `README.md` (problem, scope, setup, Drive links) | Both (each edits the parts of their zone) |
 | `docs/srs.md` | Teammate B |
-| `docs/testing.md` | Teammate B |
+| `docs/test_plan.md` | Teammate B |
 | `contract.md` (the contract in words; frozen, see section 2) | Both — change only by agreement |
 | `AI_USAGE.md` (how we use AI) | Both — each adds own rows |
 | `run.py` (connects a frame source, the pilot and a command sink) | Teammate B |

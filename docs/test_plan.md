@@ -1,0 +1,67 @@
+# Test plan (STP + STD)
+
+Purpose: how we know that each requirement in the [SRS](srs.md) works (assignment To Do 8). Part 1 is the strategy (STP), part 2 lists the test cases (STD). Use cases are in [use cases](use_cases.md), the score of a run is in [benchmark](benchmark.md).
+
+## 1 Strategy (STP)
+
+**Scope.** Every FR and NFR in the SRS. Out of scope: the car's own hardware and firmware.
+
+| Level | What | How |
+|---|---|---|
+| Unit | detector, controller, overlay, simulator parts | pytest, in `tests/pilot/` and `tests/world/` |
+| Integration | pilot + simulator through the [contract](../contract.md) | pytest with `drive()` (`src/world/sim/loop.py`) |
+| System | a full lap in the simulator; the provided FPV videos | `run.py`, scored as in [benchmark](benchmark.md) |
+| Acceptance | the real car: one loop, a race, the class demo; a non-programmer installs from the README | manual, recorded |
+
+- **Environment:** macOS and Windows laptops. Tests need `numpy` and `opencv-python` (see Risks). The car comes only after prerequisites (a) and (b).
+- **Test data:** synthetic frames, a few real frames saved with the tests, the simulator, and the fixed video set (named in [benchmark](benchmark.md), not yet chosen).
+- **Entry:** the requirement exists in the SRS. **Exit:** every Must requirement is Passed, or is a Gap with a reason.
+- **Accepting a code change** (assignment To Do 8): (1) all pytest tests pass; (2) the simulator benchmark score is not worse than the last recorded score (blocked by B.4: the metric is open, and the video set in [benchmark](benchmark.md) is TBD); (3) someone else, a teammate or another AI model, reads the diff.
+- **Roles and schedule:** A writes and runs the tests in `tests/pilot/`, B in `tests/world/`; the two of us run the acceptance tests together. Dates are in [SoW](sow.md) section 4 (ESTIMATE).
+- **Tunable values:** a test never hides a magic number; thresholds come from the parameter file (NFR-05).
+- **Risks:** no car yet (ESTIMATE: it comes after 2026-12-08); the simulator has no closeness measure (B.3); `opencv-python` is in `requirements.txt` but not installed on B's machine, so no pytest run has happened yet.
+
+## 2 Test cases (STD)
+
+Columns: **Verifies** = SRS id; **Status** = *Written* (a pytest test exists; **last run: never**, so it is not yet Passed), *Partly* (a test covers a part), *Planned*, *Blocked by B.n* (an open item in SRS Appendix B), *Gap* (no test can be defined yet). Test names are in `tests/pilot/` (A) and `tests/world/` (B).
+
+| ID | Verifies | Level | Steps (short) | Expected | Status and where |
+|---|---|---|---|---|---|
+| TC-01 | FR-01 | Unit | read the first frame from a video file, from the simulator | a frame with image, index and time | Partly: simulator `test_first_frame_is_the_view_from_the_start_pose`; video file not tested |
+| TC-02 | FR-02 | Integration | feed frames faster than the pilot works | only the newest frame is processed | Planned (D7) |
+| TC-03 | FR-03 | Unit | detect the line on synthetic and real frames | line at the right place; lost line reported | Written: `test_lane_detector.py` (`test_synthetic_straight_line_found_at_right_place`, `test_real_frames_line_position`, `test_real_frame_without_dashes_is_lost`) |
+| TC-04 | FR-04 | Unit | give the controller lines left, right, straight, sharp curve | wheel 0 to 100, straight = 50, above = right | Written: `test_controller.py` (`test_straight_centred_line_goes_straight`, `test_line_offset_steers_towards_it`, `test_sharp_curve_saturates_but_stays_in_range`, `test_commands_always_in_range_on_random_inputs`) |
+| TC-05 | FR-05 | Unit | same inputs, including a lost line and max speed 0 | speed 0 to 100, never negative | Written: `test_controller.py` (`test_commands_always_in_range_on_random_inputs`, `test_lost_line_searches_towards_its_side_slowly`, `test_max_speed_can_change_at_runtime_and_is_clamped`) |
+| TC-06 | FR-06 | Integration | run the loop in the simulator without input; close the sink | one command per frame; STOP when the run ends | Written: `test_simulator.py` (`test_each_command_advances_the_frame_index_and_the_clock`, `test_closing_the_sink_sends_stop_and_ends_the_stream`) |
+| TC-07 | FR-07 | Unit | draw the overlay with a path, and with a lost line | yellow line only when found; input image unchanged | Written: `test_overlay_and_pilot.py` (`test_overlay_draws_yellow_path_and_keeps_input`, `test_overlay_lost_line_draws_no_path`) |
+| TC-08 | FR-08 | Unit | draw the overlay with wheel 55, speed 60 | text "Wheel: 55%" and "Speed: 60%" on the frame | Partly: only a pixel check that something is drawn top-right (in the TC-07 test); the words are not checked |
+| TC-09 | FR-09 | System | run the overlay over each provided FPV video | overlay video, at least `MIN_FPS` | Partly: `test_real_time_budget_on_real_frame` (one real frame); whole videos planned |
+| TC-10 | FR-10 | Integration | drive the simulator with `LanePilot` | the car follows the first straight | Written: `test_loop.py` (`test_smoke_the_real_lane_pilot_follows_the_first_straight`) |
+| TC-11 | FR-11 | Acceptance | do a race | original video file saved | Planned; who records is open (D22 says WORLD, R33/R34 say PILOT) |
+| TC-12 | FR-12 | Acceptance | do a race | overlay video file saved | Planned; same open question as TC-11 |
+| TC-13 | FR-13 | System | run on a video, read the CSV | `time, frame, wheel, speed`, one row per original frame | Planned; the per-video CSV in `overlay_video.py` has no test yet |
+| TC-14 | FR-14 | Unit | add a debug column | the four required columns stay first | Planned |
+| TC-15 | FR-15 | System | change a parameter, rerun the simulator and the real videos | a benchmark score for each run | Blocked by B.4 (no metric) |
+| TC-16 | NFR-01 | Unit | time detection + control + overlay per frame | at least `MIN_FPS` (20 fps, D8) | Written: `test_real_time_budget_on_real_frame`, `test_lane_pilot_budget` (limit 25 ms per frame, ESTIMATE, a stricter margin than the 50 ms that 20 fps allows); to repeat on the race laptop |
+| TC-17 | NFR-02 | Integration | time from frame arrival to command sent | below `MAX_LATENCY_MS` (100 ms, D8) | Planned: the full path (camera to motor); the per-frame tests of TC-16 cover processing only |
+| TC-18 | NFR-03 | System, Acceptance | one loop first in the simulator, then on the car (two runs, one result each) | under `LOOP_MAX_SEC` (60 s, assignment), no lane departure | Blocked by B.1 (lane departure) and B.5 (loop counting); lap counting in the simulator: `test_lap.py` |
+| TC-19 | NFR-04 | Acceptance | a race of `RACE_SEC` (60 s, assignment) | number of loops counted; no pass limit because NFR-04 is a Should (a target of N loops, ESTIMATE, is set after the first race) | Blocked by B.1 and B.5 |
+| TC-20 | NFR-05 | Unit | read the parameter file; look for unnamed numbers | every tunable number has a name | Planned: `test_params.py` covers only the simulator defaults, not NFR-05; a scan for unnamed numbers is still to be written |
+| TC-21 | NFR-06 | Unit | detect on a dark road and on a light road | works with parameters only, no code change | Partly: `test_lane_detector.py` (`test_forced_polarity_and_bad_config`, `test_inverted_real_frame_light_line_on_dark_track`) |
+| TC-22 | NFR-07 | System | compare simulator and real video | reserved | Gap: no measure yet (B.3) |
+| TC-23 | NFR-08 | Acceptance | a non-programmer installs and runs from the README, on macOS and Windows | it runs without help | Planned; the README Setup is still TODO |
+| TC-24 | FR-16 | Acceptance | open the phone page; press Start, Stop, emergency stop; set maximum speed | live overlay with wheel and speed; the app never steers | Blocked by B.2 (how the phone connects) |
+
+## 3 Traceability
+
+The SRS columns Source and Test are the traceability matrix ([SRS](srs.md) section 3). This table adds the use case.
+
+| Use case | Test cases |
+|---|---|
+| UC-1 Run a race | TC-01 to TC-08, TC-11 to TC-13, TC-16 to TC-19 |
+| UC-2 Watch and stop from the phone | TC-24 |
+| UC-3 Run in the simulator | TC-10, TC-15, TC-22 |
+| UC-4 Overlay on a recorded video | TC-01, TC-03 to TC-05, TC-07 to TC-09 |
+| No use case (quality of the system) | TC-02, TC-14, TC-20, TC-21, TC-23 |
+
+Gaps today: TC-22 (no measure), and every test marked Blocked or Planned. This list grows or shrinks as tests are written; update the Status column when a test is added or run.

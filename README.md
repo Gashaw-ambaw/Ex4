@@ -26,7 +26,7 @@ TODO (after the first working code). The environment commands for macOS and Wind
 - Start here: [Status](docs/status.md) · [CONTRIBUTING](CONTRIBUTING.md) (who owns what, git routine)
 - What and why: [Requirements](docs/requirements.md) · [SRS](docs/srs.md) · [Use cases](docs/use_cases.md) · [SoW](docs/sow.md) · [Decisions](docs/decisions.md)
 - How: [SDD](docs/sdd.md) · [Contract](contract.md) · [Simulation review](docs/world/simulation_review.md)
-- Checks: [Testing](docs/testing.md) · [Benchmark](docs/benchmark.md)
+- Checks: [Test plan](docs/test_plan.md) · [Benchmark](docs/benchmark.md)
 - How we use AI: [AI_USAGE](AI_USAGE.md)
 
 ## Results

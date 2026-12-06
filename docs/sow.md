@@ -8,19 +8,19 @@ Purpose: what we deliver, when, and how each deliverable is accepted. Problem an
 - The car is driven only from its FPV video, with no human in the loop.
 
 ## 2 Deliverables and acceptance criteria
-"(n)" is the To Do number in the assignment. FR/NFR are in the [SRS](srs.md), TC in [testing](testing.md) (not yet written).
+"(n)" is the To Do number in the assignment. FR/NFR are in the [SRS](srs.md), TC in [test plan](test_plan.md).
 "Blocked by B.n" = an open item in SRS Appendix B: the check cannot be run until it is answered.
 
 | # | Deliverable (To Do) | Where | Accepted when |
 |---|---|---|---|
 | 1 | Repository, problem and scope (1) | README | Problem and Scope sections exist |
-| 2 | SRS (2) | docs/srs.md | every FR/NFR has a test or "Gap"; blocked by testing.md |
+| 2 | SRS (2) | docs/srs.md | every FR/NFR has a TC in the test plan or "Gap" |
 | 3 | Simulation review (3) | docs/world/simulation_review.md | the chosen simulator and why are stated |
 | 4 | Simulator close to the real video (4) | src/world/sim/ | NFR-07; blocked by B.3 (no measure yet) |
 | 5 | Control loop in the simulator (5) | src/, run.py | FR-10, NFR-03; blocked by B.1 (what is a lane departure) |
 | 6 | Overlay on real FPV video (6) | src/pilot/ | FR-07, FR-08, FR-09 |
 | 7 | Training and benchmark (7) | docs/benchmark.md | FR-15; blocked by B.4 (no metric yet) |
-| 8 | Testing strategy (8) | docs/testing.md | every TC the SRS names exists; not yet written |
+| 8 | Testing strategy (8) | docs/test_plan.md | every TC the SRS names is in the table (TC-01 to TC-24) |
 | 9 | Races: original video, overlay video, CSV (9) | Drive link, outputs/races/ | FR-11, FR-12, FR-13; blocked by B.5 (loop counting) |
 | 10 | Recorded demo in class (10) | recording | one loop live in under 60 s (assignment), NFR-03; blocked by B.1, B.5 |
 | 11 | Conclusion (11) | README, Results | numbers MEASURED, with their source |

@@ -19,7 +19,7 @@ How it is done goes in the design document ([SDD](sdd.md)). Why a choice was mad
 - **Parameter file:** the external, documented file that holds every tunable value.
 
 **References:** [README](../README.md) · [decisions](decisions.md) · [requirements](requirements.md) (quotes from the
-assignment) · [SDD](sdd.md) (design) · [testing](testing.md) (test cases TC-nn) ·
+assignment) · [SDD](sdd.md) (design) · [test plan](test_plan.md) (test cases TC-nn) ·
 [use cases](use_cases.md) · [SoW](sow.md) (deliverables and milestones).
 
 ## 2 Overall description
@@ -36,7 +36,7 @@ assignment) · [SDD](sdd.md) (design) · [testing](testing.md) (test cases TC-nn
 ## 3 Specific requirements
 
 Priority: M = Must, S = Should, C = Could. Source: assignment / lecturer / README / decision (Dn).
-Test: the planned test case in [testing](testing.md); "Gap" = no test can be defined yet.
+Test: the planned test case in [test plan](test_plan.md); "Gap" = no test can be defined yet.
 
 ### 3.1 Functional requirements
 
