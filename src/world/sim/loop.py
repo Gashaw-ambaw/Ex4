@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
+from typing import Callable
 
-from src.common import Pilot
+from src.common import Frame, Pilot, PilotOutput
 
 from .lap import LapTracker
 from .simulator import SimCommandSink, SimFrameSource, Simulator
@@ -24,14 +25,23 @@ class RunScore:
     full_lap: bool = False
     lap_time_s: float | None = None
     line_found_frames: int = 0  # frames where the pilot saw the line
-    departures: int = 0  # times the car went from on the road to off the road (B.1 is open: uses Track.on_road)
+    departures: int = 0  # times the car went from on the road to off the road (D38: checked with Track.on_road)
 
     def as_dict(self) -> dict:
         return asdict(self)
 
 
-def drive(sim: Simulator, pilot: Pilot, max_frames: int = 2000, stop_off_road_s: float = 0.75) -> RunScore:
-    """Run until max_frames, a full lap, or the car has been off the road for stop_off_road_s."""
+def drive(
+    sim: Simulator,
+    pilot: Pilot,
+    max_frames: int = 2000,
+    stop_off_road_s: float = 0.75,
+    on_step: Callable[[Frame, PilotOutput, Simulator], None] | None = None,
+) -> RunScore:
+    """Run until max_frames, a full lap, or the car has been off the road for stop_off_road_s.
+
+    on_step (optional) is called after each step, e.g. to record a demo video. It does not change the score.
+    """
     hz = sim.p.control_hz
     source, sink = SimFrameSource(sim), SimCommandSink(sim)
     lap = LapTracker(sim.track)
@@ -46,6 +56,8 @@ def drive(sim: Simulator, pilot: Pilot, max_frames: int = 2000, stop_off_road_s:
         out = pilot.process(frame)
         px, py, _ = sim.path[-1]
         sink.send(out.command, frame)
+        if on_step is not None:
+            on_step(frame, out, sim)
         x, y, _ = sim.path[-1]
         # Score this step: time, distance, lap progress.
         score.frames += 1

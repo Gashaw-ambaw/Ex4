@@ -51,6 +51,15 @@ def test_departures_count_each_change_from_road_to_off_road(monkeypatch):
     assert score.frames == 8 and score.departures == 2
 
 
+def test_on_step_is_called_once_per_frame_and_does_not_change_the_score():
+    # The demo recorder hooks in here; the score must be the same with and without it.
+    calls = []
+    with_hook = drive(Simulator(FAST), FixedPilot(50, 30), max_frames=6, on_step=lambda f, o, s: calls.append(f.index))
+    without = drive(Simulator(FAST), FixedPilot(50, 30), max_frames=6)
+    assert calls == [0, 1, 2, 3, 4, 5]
+    assert with_hook == without
+
+
 def test_a_run_without_a_lap_reports_no_lap_time():
     # Speed 0: the car never moves, so there is no lap, no lap time and no checkpoint.
     score = drive(Simulator(FAST), FixedPilot(50, 0), max_frames=20)
