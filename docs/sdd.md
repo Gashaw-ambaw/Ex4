@@ -25,7 +25,7 @@ flowchart LR
 | Pilot (LanePilot) | PILOT | src/pilot/lane_pilot.py | exists |
 | Overlay | PILOT | src/pilot/overlay.py, overlay_video.py | exists |
 | Race CSV log (a sink) | PILOT | per-video CSV in overlay_video.py; race sink not yet | partly |
-| `run.py` (single entry point, D28) | WORLD | not yet | planned |
+| `run.py` (single entry point, D28) | WORLD | run.py (`sim` only), src/world/sim/demo.py | partly |
 | Phone web app (D5) | WORLD | not yet | planned |
 
 Zones and who edits what: see [CONTRIBUTING](../CONTRIBUTING.md).

@@ -41,7 +41,7 @@ Purpose: how each user reaches their goal, step by step. What the system must do
   1. Developer starts a simulator run.
   2. System renders the camera view and gives it to the same control loop as UC-1.
   3. System sends each command to the simulated car and counts the loops.
-  4. System shows the score when the run ends.
+  4. System shows the score when the run ends and saves a video (camera with overlay + map from above).
 - **Alternative:** 3a. The car stays off the road too long: the run ends.
 - **Postcondition:** a score for the run (loops, time off the road).
 - **Requirements:** FR-10, FR-15, NFR-07.

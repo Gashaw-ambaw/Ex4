@@ -30,13 +30,12 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-06 | B | First real pytest run after `pip install -r requirements.txt`: 94 passed. Added `departures` to `RunScore` (test first; +1 on each road to off-road change via `Track.on_road`; B.1 still open): 95 passed |
 | 2026-12-06 | B | Fixed the STOP-order bug in `simulator.py` (test first): the sink now sends STOP once, even if the source was closed first. 97 passed. The matching line in `contract.md` (sinks close before the source) still needs A |
 | 2026-12-06 | B | Wrote `src/world/sim/bench.py` (+7 tests, 104 passed): runs seeds 1..5 and prints the Results rows. First run (MEASURED): LanePilot at 10, 15 and 25% leaves the road at the first right corner in all 15 runs (0 clean laps, 2 of 16 checkpoints). Departure defined by the lecturer (half of the car outside the road, D38); the simulator checks the rear axle, about 3 cm behind the centre (ESTIMATE) |
+| 2026-12-07 | B | `run.py sim` + `src/world/sim/demo.py` (test first, +6 tests, 110 passed): records a demo video (camera with A's overlay + map from above). First run (MEASURED): LanePilot 15% leaves the road at the first right corner (209 frames, 2 of 16 checkpoints). Final demo waits for a controller fix |
 
 ## Next
 | Who | What |
 |---|---|
 | Both | Measure on the real car (not possible in the coming days). Order of importance from the simulator sweep: maximum steering angle, camera height, wheelbase, camera-to-motor delay |
-| B | Send A the simulator findings (steering saturates in corners, detector is fine); A decides what to change in `controller.py` |
 | Both | Decide who records the race videos (D22 says WORLD, requirements R33/R34 say PILOT) |
 | B | Later, from the doc-reviewer: owner column and the staff check of (a)+(b) in `sow.md`; `sdd.md` (video recorder row, overlay as a `run.py` step, "parameter file", note on `loop.py`); UC-2 precondition and a requirement trace table in `use_cases.md`; one home for open questions; contract "VALIDATED" vs "review and freeze" |
 | A | (A fills in) |
-| Both | Review `src/common/contract.py` together, then freeze it |

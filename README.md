@@ -16,7 +16,8 @@ a simulator, race recording (original video, overlay video, CSV), a simple smart
 **Out:** reverse, any human control during a race, extra sensors, other car models.
 
 ## Setup
-TODO (after the first working code). The environment commands for macOS and Windows are in [CONTRIBUTING](CONTRIBUTING.md) section 6.
+Simulation demo (prerequisite b): `python run.py sim` writes `outputs/sim/demo_s15_seed1.mp4` (options: `--speed`, `--seed`).
+Full setup: TODO (after the first working code). The environment commands for macOS and Windows are in [CONTRIBUTING](CONTRIBUTING.md) section 6.
 
 ## Data (Drive links)
 - FPV videos: TODO
