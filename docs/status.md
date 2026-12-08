@@ -17,7 +17,6 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | Date | Who | What |
 |---|---|---|
 | 2026-12-02 | A | Lane detection and overlay prototype (prerequisite a); lane-following controller and `LanePilot` in `src/pilot/` |
-| 2026-12-02 | B | README slimmed; `decisions.md` cut to the 12 agreed decisions; CONTRIBUTING rule on changing decisions softened |
 | 2026-12-02 | B | SRS written and pushed (`docs/srs.md`: 16 FR, 8 NFR, open items in Appendix B) |
 | 2026-12-02 | B | Simulator review started (To-Do 3): tried Donkey and tinycarlo on Windows. Neither matches our two tracks; not written up yet |
 | 2026-12-03 | B | Chose our own OpenCV simulator (K6 mat only). Throwaway spike: camera calibrated on the K6 video; `LaneDetector` finds the line in 97-100% of simulator frames (99-100% on real K6). Not in the repo yet |
@@ -35,6 +34,7 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-08 | B | First corner analysed (temporary scripts, A's code unchanged): wheelbase alone does not fix it; in LanePilot the heading term cancels the offset term on the straight, the turn starts late so the line leaves the image, and the detector then takes the red-white curb as the line. Message with two fix options sent to A |
 | 2026-12-08 | B | Simulator wheelbase 6 -> 4.5 cm (agreed with A; bench unchanged: 0/5, 2 of 16 checkpoints). Contract: sinks close before the source. `run.py race --source sim/car` records the original and the overlay video (R33/R34); `src/world/car.py` = lecturer's packet, RTSP and UDP, tested without the car. B.4: A agreed, lecturer still open. 135 tests pass |
 | 2026-12-08 | B | Checked A's fix (1592c9a): same clean laps as A (15/20/25/30 %: 3/4/1/1 of 5). Checkpoints fixed: 15 points along the dashed line (the old order cut the middle S, so no lap could count). A's CSV sink is in `run.py race` (after the car sink, so STOP comes first). 178 tests pass. White-track simulator waits for a picture + sizes of the board |
+| 2026-12-08 | B | Car day ready: `run.py probe` (raw bytes for N s, then always STOP; the 10 STOPs survive a failed send, also in `CarCommandSink.close`) and `docs/world/car_day.md` (11 measurements, doc-reviewer). Code review by a fresh reviewer: 1 important finding fixed. D39: stop by hand with Ctrl+C, once. (b) demo at 30 %, seed 1: full lap 39.15 s, 0 departures, 15/15 (MEASURED, simulator). Bench at 15-40 % running. 186 tests pass |
 
 ## Next
 | Who | What |

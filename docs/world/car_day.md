@@ -4,7 +4,7 @@ The first day with the car (2026-12-09). Goal: replace the ESTIMATE numbers in t
 MEASURED ones, and try one autonomous run. Do the steps in this order. Every value we write down gets "MEASURED (car day, date)".
 
 Tools: `python run.py probe` (raw bytes, then always STOP), the lecturer's my-car-control, a ruler or the K6 mat, a phone camera.
-Safety: start every probe with the car lifted (wheels in the air) or on the mat with a hand ready. Ctrl+C also sends STOP.
+Safety: start every probe with the car lifted (wheels in the air) or on the mat with a hand ready. Ctrl+C also sends STOP: press it once and wait half a second (the STOP burst is 10 × 0.05 s, from the lecturer's code; a second Ctrl+C cuts it short, D39).
 The car may have no reliable failsafe: if the link drops it may keep driving (ESTIMATE, web research 2026-12-08). One person always stands ready to catch the car.
 "A:" = a field of A's `ControllerConfig` (`src/pilot/controller.py`).
 

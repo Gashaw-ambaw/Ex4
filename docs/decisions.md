@@ -74,5 +74,9 @@ The simulator checks one point, the rear axle (the camera is also drawn there), 
 behind the car centre. It is exact only after we measure the centre on the real car.
 Why: the lecturer gave the definition; the assignment only says "without getting out of the lane".
 
+## D39 — Stop the car with Ctrl+C, pressed once
+To stop a probe or a race by hand, press Ctrl+C once; the code then sends STOP 10 times (`send_stop_burst`, tested).
+Why: Ctrl+C is built into the system and needs no extra code; Ctrl+S only freezes the terminal while the car keeps driving.
+
 ---
 The earlier, longer version (with the proposals that were not agreed) is in git history: commit `30ee9a6`.
