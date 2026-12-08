@@ -39,6 +39,7 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 ## Next
 | Who | What |
 |---|---|
-| Both | Measure on the real car (not possible in the coming days). Order of importance from the simulator sweep: maximum steering angle, camera height, wheelbase, camera-to-motor delay |
+| Both | 2026-12-09, car day: measure the real car with [car_day](world/car_day.md) (`run.py probe`), then the first autonomous try on the K6 mat. All numbers go to A in one message |
+| B | Bench results at 15-40 % into `benchmark.md` + TC-10; decisions: checkpoint order (15, dashed line) and K6-only simulator; open question in `requirements.md` §6: picture + sizes of the white track; AI_USAGE row |
 | B | Later, from the doc-reviewer: owner column and the staff check of (a)+(b) in `sow.md`; `sdd.md` (video recorder row, overlay as a `run.py` step, "parameter file", note on `loop.py`); UC-2 precondition and a requirement trace table in `use_cases.md`; one home for open questions; contract "VALIDATED" vs "review and freeze" |
 | A | (A fills in) |
