@@ -26,7 +26,7 @@ while (frame := source.latest()) is not None:
     output = pilot.process(frame)
     for sink in sinks:                 # car or simulator, CSV log
         sink.send(output.command, frame)
-# on exit (end, error, Ctrl+C): close the source and every sink -> the car receives STOP
+# on exit (end, error, Ctrl+C): close every sink first (the car receives STOP), then the source
 ```
 
 ## Who implements what
