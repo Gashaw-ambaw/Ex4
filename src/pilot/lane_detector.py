@@ -8,7 +8,8 @@ Classical OpenCV, no machine learning (KISS):
    track) with a kernel wider than a line: this keeps thin lines and small dashes and removes
    large dark/bright areas such as the floor next to the track (contrast not colour).
 3. Connected components: dashes are small compact blobs; the solid borders are long, thin
-   components and are rejected by size.
+   components and are rejected by size. A dash lies on grey track: blobs that are coloured or
+   have coloured neighbours (red/white or yellow kerbs in bends) are rejected too.
 4. Chain the dashes: start from the dash nearest to the previous line (or to the image centre
    on the first frame) and repeatedly jump to the next dash ahead, with limited turning.
 5. Fit a smooth curve through the chained dashes (quadratic in arc length, so it works for
@@ -54,6 +55,14 @@ class LaneDetectorConfig:
     dash_max_aspect: float = 8.0  # long/short side of the box; thin slivers are pieces of a border
     track_margin: int = 4  # px; ring around a dash that must be "track" (light for dark lines)
     min_track_ring: float = 0.6  # fraction of that ring that must be track (rejects clutter off the track)
+    colour_chroma: int = 60  # a pixel is "coloured" if max(B,G,R) - min(B,G,R) >= this (0 = colour test off).
+    #                          The track and its dashes are grey/white/black (chroma < ~30 on the real videos);
+    #                          kerbs are strongly coloured (red part of a red/white kerb: chroma > 100).
+    colour_margin: int = 6  # px; ring around a blob used for the colour test (wider than track_margin: the red
+    #                         blocks of a kerb sit at the ends of the white blocks, often at the box corners)
+    max_colour_ring: float = 0.05  # a blob whose box + ring is more than this fraction coloured is a kerb block
+    #                                (white block of a red/white kerb, yellow block), not a dash. Dashes measure
+    #                                0.00 on the real videos and in the simulator; kerb blocks 0.04-0.4.
 
     # --- chaining the dashes ---
     seed_max_distance: int = 70  # px; first dash must be this close to the previous line (if any)
@@ -77,6 +86,12 @@ class LaneDetectorConfig:
     smoothing: float = 0.5  # weight of the new path vs. the previous one (1.0 = no smoothing)
     smoothing_gate: int = 40  # px; if the path jumps more than this (mean), do not blend
     memory_frames: int = 8  # how many lost frames the previous line is still used as a hint
+    jump_gate: int = 40  # px; a new path further than this from the line of the previous frame (see
+    #                      _distance) is a "jump": the chain moved to another feature (kerb, other piece of track)
+    jump_confirm: int = 1  # a jump is trusted only when seen this many frames in a row; before that the frame
+    #                        reports "line lost" instead of following a possibly wrong line. 1 = check OFF
+    #                        (default): on the lecturer's videos 2 costs 2-6 % of found frames, in the simulator
+    #                        it only lowers the wrong-line frames from 1.1 % to 0.7 % (vision_notes.md).
 
     def __post_init__(self) -> None:
         if self.polarity not in ("auto", "dark_on_light", "light_on_dark"):
@@ -124,6 +139,8 @@ class LaneDetector:
         self._kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))
         self._prev: np.ndarray | None = None  # previous path at working resolution, shape (N, 2)
         self._lost_frames = 0
+        self._jump: np.ndarray | None = None  # candidate path after a jump, waiting for confirmation
+        self._jump_frames = 0  # frames in a row the candidate was seen
         self._roi_top_px = 0
         self._auto_polarity: str | None = None  # polarity chosen in "auto" mode (kept between frames)
         self._other_votes = 0  # frames in a row voting for the other polarity
@@ -134,6 +151,8 @@ class LaneDetector:
         """Forget previous frames (call before each run)."""
         self._prev = None
         self._lost_frames = 0
+        self._jump = None
+        self._jump_frames = 0
         self._auto_polarity = None
         self._other_votes = 0
         self.last_mask = None
@@ -155,13 +174,16 @@ class LaneDetector:
         mask = self._line_mask(roi, polarity)
         self.last_mask = mask
         track = self._track_mask(roi, polarity)
-        blobs = self._dash_blobs(mask, y0, track)
+        colour = self._colour_mask(small[y0:y1]) if small.ndim == 3 else None
+        blobs = self._dash_blobs(mask, y0, track, colour)
 
         chain = self._chain(blobs, bottom=y1 - 1)
         if len(chain) < cfg.min_dashes:
             return self._lost(polarity)
 
         path = self._fit_path(chain, bottom=y1 - 1, width=gray.shape[1])
+        if not self._plausible(path):
+            return self._lost(polarity)
         path = self._smooth(path)
         self._prev = path
         self._lost_frames = 0
@@ -211,11 +233,45 @@ class LaneDetector:
         _, track = cv2.threshold(roi, 0, 1, mode + cv2.THRESH_OTSU)
         return track
 
-    def _dash_blobs(self, mask: np.ndarray, y_offset: int, track: np.ndarray | None = None) -> list[_Blob]:
+    def _colour_mask(self, band: np.ndarray) -> np.ndarray | None:
+        """1 where the pixel is strongly coloured (e.g. the red part of a kerb); None if the test is off."""
+        if self.config.colour_chroma <= 0:
+            return None
+        b, g, r = cv2.split(band)
+        chroma = cv2.subtract(cv2.max(cv2.max(b, g), r), cv2.min(cv2.min(b, g), r))
+        return (chroma >= self.config.colour_chroma).astype(np.uint8)
+
+    @staticmethod
+    def _ring_fraction(
+        integral: np.ndarray, box: tuple[int, int, int, int], margin: int, with_inside: bool = False
+    ) -> float | None:
+        """Fraction of 1-pixels in the ring of width ``margin`` around ``box`` (left, top, w, h).
+
+        ``with_inside``: count the box itself too (box + ring).
+        """
+        left, top, w, h = box
+        rows, cols = integral.shape[0] - 1, integral.shape[1] - 1
+        xa, ya = max(0, left - margin), max(0, top - margin)
+        xb, yb = min(cols, left + w + margin), min(rows, top + h + margin)
+        outer = int(integral[yb, xb] - integral[ya, xb] - integral[yb, xa] + integral[ya, xa])
+        if with_inside:
+            return outer / max(1, (xb - xa) * (yb - ya))
+        inner = int(integral[top + h, left + w] - integral[top, left + w] - integral[top + h, left]
+                    + integral[top, left])
+        ring_area = (xb - xa) * (yb - ya) - w * h
+        return (outer - inner) / ring_area if ring_area > 0 else None
+
+    def _dash_blobs(
+        self,
+        mask: np.ndarray,
+        y_offset: int,
+        track: np.ndarray | None = None,
+        colour: np.ndarray | None = None,
+    ) -> list[_Blob]:
         cfg = self.config
         n, _, stats, centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
         integral = cv2.integral(track) if track is not None else None
-        rows, cols = mask.shape
+        colour_integral = cv2.integral(colour) if colour is not None else None
         m = cfg.track_margin
         blobs = []
         for i in range(1, n):
@@ -228,16 +284,17 @@ class LaneDetector:
                 continue
             if top == 0:  # touches the top of the region: background clutter, not a dash on the track
                 continue
+            box = (int(stats[i][0]), int(top), int(w), int(h))
             if integral is not None:
                 # A dash lies ON the track: the ring around its box must be mostly track surface.
-                left = int(stats[i][0])
-                xa, ya = max(0, left - m), max(0, top - m)
-                xb, yb = min(cols, left + w + m), min(rows, top + h + m)
-                box = int(integral[yb, xb] - integral[ya, xb] - integral[yb, xa] + integral[ya, xa])
-                inner = int(integral[top + h, left + w] - integral[top, left + w] - integral[top + h, left]
-                            + integral[top, left])
-                ring_area = (xb - xa) * (yb - ya) - w * h
-                if ring_area > 0 and (box - inner) / ring_area < cfg.min_track_ring:
+                frac = self._ring_fraction(integral, box, m)
+                if frac is not None and frac < cfg.min_track_ring:
+                    continue
+            if colour_integral is not None:
+                # A dash and the track around it are grey/white/black. A kerb block is coloured itself
+                # (yellow) or has coloured neighbours (the red blocks of a red/white kerb).
+                frac = self._ring_fraction(colour_integral, box, cfg.colour_margin, with_inside=True)
+                if frac is not None and frac > cfg.max_colour_ring:
                     continue
             cx, cy = centroids[i]
             blobs.append(_Blob(float(cx), float(cy) + y_offset))
@@ -381,6 +438,39 @@ class LaneDetector:
         path[:, 0] = np.clip(path[:, 0], 0, width - 1)
         path[:, 1] = np.clip(path[:, 1], 0, bottom)
         return path
+
+    @staticmethod
+    def _distance(a: np.ndarray, b: np.ndarray) -> float:
+        """How far apart two paths are (px): mean distance from each point of one path to the nearest point
+        of the other, in the better direction. A path that only got longer or shorter along the same line
+        scores ~0; a path on another feature (kerb, other piece of track) scores high."""
+        d = np.hypot(a[:, None, 0] - b[None, :, 0], a[:, None, 1] - b[None, :, 1])
+        return float(min(d.min(axis=1).mean(), d.min(axis=0).mean()))
+
+    def _plausible(self, path: np.ndarray) -> bool:
+        """Temporal check: a sudden jump away from the line of the previous frame needs confirmation.
+
+        Typical cause: the chain switched to another white feature (kerb, sign, a far piece of track).
+        A jump seen ``jump_confirm`` frames in a row is accepted (the old line was the wrong one).
+        """
+        cfg = self.config
+        if (
+            cfg.jump_confirm <= 1
+            or self._prev is None
+            or self._lost_frames > cfg.memory_frames  # the old line is too old to judge the new one
+            or self._distance(path, self._prev) <= cfg.jump_gate  # close to the previous line: fine
+        ):
+            self._jump, self._jump_frames = None, 0
+            return True
+        if self._jump is not None and self._distance(path, self._jump) <= cfg.jump_gate:
+            self._jump_frames += 1
+        else:
+            self._jump_frames = 1
+        self._jump = path
+        if self._jump_frames >= cfg.jump_confirm:
+            self._jump, self._jump_frames = None, 0
+            return True
+        return False
 
     def _smooth(self, path: np.ndarray) -> np.ndarray:
         cfg = self.config

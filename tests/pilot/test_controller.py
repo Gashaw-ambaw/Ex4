@@ -112,7 +112,7 @@ def test_search_timeout_stops_the_car() -> None:
     cfg = ControllerConfig()
     ctrl = LaneController(cfg)
     _, t = run(ctrl, path(curve=0.004), 75)
-    lost, _ = run(ctrl, LOST, int(2.0 / DT), t0=t)
+    lost, _ = run(ctrl, LOST, int((cfg.search_s + 1.0) / DT), t0=t)
     times = [(i + 1) * DT for i in range(len(lost))]
     assert all(c.speed > 0 for c, s in zip(lost, times) if s < cfg.search_s - DT)
     assert all(c.speed == 0 for c, s in zip(lost, times) if s >= cfg.search_s + 1e-9)
@@ -134,10 +134,11 @@ def test_brief_detections_do_not_restart_the_search_timer() -> None:
     cfg = ControllerConfig()
     ctrl = LaneController(cfg)
     _, t = run(ctrl, path(curve=0.004), 50)
-    # lost 0.6 s, one false detection, lost again: the search still ends ~search_s after the first loss
-    _, t = run(ctrl, LOST, 15, t0=t)
+    # lost 60 % of search_s, one false detection, lost again: the search still ends ~search_s after the first loss
+    first = int(0.6 * cfg.search_s / DT)
+    _, t = run(ctrl, LOST, first, t0=t)
     _, t = run(ctrl, path(), 1, t0=t)
-    _, t = run(ctrl, LOST, 12, t0=t)
+    _, t = run(ctrl, LOST, int(cfg.search_s / DT) - first + 2, t0=t)
     assert ctrl.state == STOPPED
 
 
@@ -152,7 +153,7 @@ def test_one_false_detection_does_not_flip_the_search_side() -> None:
 
 def _stop(ctrl: LaneController) -> float:
     _, t = run(ctrl, path(), 30)
-    _, t = run(ctrl, LOST, int(1.5 / DT), t0=t)
+    _, t = run(ctrl, LOST, int((ctrl.config.search_s + 0.5) / DT), t0=t)
     assert ctrl.state == STOPPED
     return t
 
@@ -209,7 +210,7 @@ def test_max_speed_can_change_at_runtime_and_is_clamped() -> None:
 
 def test_commands_always_in_range_on_random_inputs() -> None:
     rng = np.random.default_rng(0)
-    ctrl = LaneController(ControllerConfig(kp=5.0, kh=3.0, kd=1.0))
+    ctrl = LaneController(ControllerConfig(lookahead_cm=3.0, max_steer_deg=5.0, jump_cm=1000.0))
     t = 0.0
     for _ in range(500):
         t += float(rng.uniform(0.0, 0.3))
@@ -256,7 +257,9 @@ def _drive(pilot: LanePilot, image: np.ndarray, n: int = 30):
 def test_lane_pilot_real_curves(name: str, side: int) -> None:
     out = _drive(LanePilot(), load(name))
     assert out.line_found and len(out.path) >= 2
-    assert side * (out.command.wheel - 50) > 10
+    # > 5, not more: in 8:270 the line is still under the right half of the car (the human drove left of
+    # it), which pure pursuit partly cancels against the left bend ahead (wheel 41, target 1.6 cm left)
+    assert side * (out.command.wheel - 50) > 5
     assert 0 < out.command.speed < 60  # slower than on a straight
 
 
@@ -265,7 +268,8 @@ def test_lane_pilot_real_straight_and_lost() -> None:
     out = _drive(pilot, load("straight_v7_f0"))
     assert out.line_found and 50 <= out.command.wheel <= 75  # line slightly right of the car (left lane)
     assert out.command.speed >= 40
-    for i in range(30, 70):  # 1.6 s without the line: search, then automatic stop
+    n_lost = int((pilot.controller.config.search_s + 0.6) / DT)
+    for i in range(30, 30 + n_lost):  # without the line: search, then automatic stop
         lost = pilot.process(Frame(load("no_line_v5_f1076"), i, i * DT))
     assert not lost.line_found and lost.path == () and lost.command.speed == 0
 
@@ -295,3 +299,66 @@ def test_lane_pilot_budget() -> None:
         pilot.process(Frame(image, i, i * DT))
     assert (time.perf_counter() - t0) * 1000 / 30 < 25
 
+
+
+# ---------------------------------------------------------------- pure pursuit on the floor (ground.py)
+def floor_path(points_cm, conf: float = 1.0) -> LaneEstimate:
+    """A detected path given on the floor: (forward_cm, right_cm) points, drawn into the W x H image."""
+    cam = ControllerConfig().camera
+    pix = [cam.to_pixel(f, r, W, H) for f, r in points_cm]
+    return LaneEstimate(True, tuple((int(round(u)), int(round(v))) for u, v in pix if 0 <= u < W and v < H), conf)
+
+
+def test_ground_projection_round_trip() -> None:
+    cam = ControllerConfig().camera
+    for f, r in [(5.0, 0.0), (12.0, -4.0), (30.0, 10.0)]:
+        u, v = cam.to_pixel(f, r, W, H)
+        assert cam.to_ground(u, v, W, H) == pytest.approx((f, r), abs=1e-3)
+    assert cam.to_ground(W / 2, 0, W, H) is None  # above the horizon: no floor
+
+
+@pytest.mark.parametrize("side", [-1, +1])
+def test_line_parallel_beside_the_car_steers_onto_it(side: int) -> None:
+    # Regression: the old image-space law balanced offset and (perspective) heading and drove parallel
+    # to the line, 6 cm beside it. A straight line 5 cm to the side must clearly pull the car onto it.
+    cmd, ctrl = settled(floor_path([(f, side * 5.0) for f in range(5, 50, 2)]))
+    assert side * (cmd.wheel - 50) > 10
+    assert ctrl.debug.offset == pytest.approx(side * 5.0, abs=0.5)
+
+
+@pytest.mark.parametrize("side", [-1, +1])
+def test_pure_pursuit_drives_the_circle_of_the_line(side: int) -> None:
+    # On a circle of radius R tangent to the car, pure pursuit asks for curvature 1/R whatever the target:
+    # steering angle atan(wheelbase / R), i.e. wheel 50 + 50 * angle / max_steer.
+    cfg, radius = ControllerConfig(), 30.0
+    arc = [(radius * math.sin(a), side * radius * (1 - math.cos(a))) for a in np.linspace(0.15, 1.2, 25)]
+    cmd, ctrl = settled(floor_path(arc), cfg)
+    expected = 50 + side * 50 * math.degrees(math.atan(cfg.wheelbase_cm / radius)) / cfg.max_steer_deg
+    assert cmd.wheel == pytest.approx(expected, abs=1.5)
+    assert ctrl.debug.heading == pytest.approx(side / radius, rel=0.1)
+
+
+def test_short_jump_of_the_line_is_ignored() -> None:
+    ctrl = LaneController()
+    straight = floor_path([(f, 0.0) for f in range(5, 50, 2)])
+    cmds, t = run(ctrl, straight, 50)
+    jumped = floor_path([(f, 15.0) for f in range(5, 50, 2)])  # kerb 15 cm to the right, two frames
+    held, t = run(ctrl, jumped, 2, t0=t)
+    assert all(abs(c.wheel - 50) <= 2 for c in held) and ctrl.state == FOLLOW
+    back, _ = run(ctrl, straight, 5, t0=t)
+    assert back[-1].wheel == 50
+
+
+def test_lasting_jump_is_accepted_after_the_hold_time() -> None:
+    cfg = ControllerConfig()
+    ctrl = LaneController(cfg)
+    _, t = run(ctrl, floor_path([(f, 0.0) for f in range(5, 50, 2)]), 50)
+    moved, _ = run(ctrl, floor_path([(f, 6.0 + f * 0.3) for f in range(5, 50, 2)]), int(1.0 / DT), t0=t)
+    assert moved[-1].wheel > 60  # the new line is real (it stayed): followed after jump_hold_s
+
+
+def test_line_lost_on_a_straight_searches_straight_on() -> None:
+    ctrl = LaneController()
+    _, t = run(ctrl, path(), 50)
+    lost, _ = run(ctrl, LOST, 10, t0=t)
+    assert ctrl.state == SEARCH and all(c.wheel == 50 for c in lost)

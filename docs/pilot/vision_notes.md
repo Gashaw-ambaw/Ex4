@@ -29,7 +29,10 @@ the car picked up by hand, camera shake / motion blur, other parts of the track 
    row (a frame looking at the floor does not flip it). Black-hat for dark lines, top-hat for light lines.
 3. Connected components = dash candidates: area 5–1500 px, box <= 80x45 px, aspect <= 8 (borders are
    long), not touching the top of the band, and the ring around the blob must be >= 60 % track surface
-   (removes clutter on the floor and at the paper edge).
+   (removes clutter on the floor and at the paper edge). **Colour test (2026-12-08):** a pixel is
+   "coloured" if max(B,G,R) − min(B,G,R) >= 60; a blob whose box + 6 px ring is more than 5 % coloured
+   is a kerb block (white block of a red/white kerb, yellow block), not a dash. Dashes and the
+   black/white track measure 0 %; the test changes nothing on grey tracks.
 4. Chaining: seeds = dash nearest to the previous line (tracking) + 4 dashes near the bottom
    centre. From a seed, jump to the next dash ahead (<= 95 px, turn <= 50°, a gap may grow by at most
    1.6x going away from the car: perspective), and also grow backwards towards the car.
@@ -63,11 +66,54 @@ End-to-end (decode + pilot + overlay, no writing): ~1 250 frames/s on videos 5 a
 | 7.mp4 | 899 | 100 % | 0.59 / 0.70 / 0.90 | – |
 | 8.mp4 | 1455 | 100 % | 0.60 / 0.70 / 1.61 | – |
 
+After the colour test (2026-12-08, `python -m src.pilot.overlay_video`): identical found % on 5, 6, 7, 8;
+4.mp4 97.9 % → 97.7 % (frames 766 and 775, car held sideways in a hand); pilot ms mean 0.60–0.62,
+max 1.56. The path at 80 % height differs by more than 40 px on 41 frames out of 5 268, all when the car is held in
+a hand (4.mp4 712–767) or when the old path ended on a sandal / a person (8.mp4 715–763, 7.mp4 646);
+the new path follows the dashes there.
+
 D8 budget (50 ms per frame for 20 fps, < 100 ms latency): used at ~1–2 %. There is room for a
 full-resolution mode or extra checks if needed.
 
 Lost frames checked by eye (5:141, 5:432, 5:1076, 5:1259, 5:1428): the car faces the edge of the
 track or the floor; no dashed line is visible, so "lost" is the right answer.
+
+## Kerbs in the simulator (K6 mat, D37) — 2026-12-08
+
+Problem: in the first bend the yellow line followed the red/white kerb, the car followed it and left
+the road (D38) at checkpoint 2/16, all speeds and seeds. Measured cause: the white kerb blocks are
+separate, dash-sized blobs (a bounded length, so a length rule cannot reject them); in grey they look
+like dashes and the red blocks between them count as dark track, so they passed every filter. With
+the very low camera (3.3 cm) the real dashes of a sharp left bend bend away by more than `max_turn_deg`
+in the image, so the chain stopped after 1–2 dashes and a kerb chain (6–8 blobs) won on score. The
+colour test above removes the kerb blocks before chaining.
+
+How "on the kerb/edge" is measured (scratch script, not committed): each found path is mapped back
+to the mat with the simulator camera; a frame counts as **edge** if the median distance from the path
+(points up to 40 cm ahead) to the road edge (road mask) is < 4 cm; the dashes are ~7–8 cm from it.
+
+| Simulator measure | Before | After |
+|---|---|---|
+| Open loop: car moved along the road centre, 640 poses × 5 (centre, ±3 cm, ±12°), edge share of found frames | 14.1 % (found 99.8 %) | **1.1 %** (found 99.4 %) |
+| Closed loop, LanePilot, speeds 10/15/25 × seeds 1, 3, edge share before the first departure | 29–48 % | **5–8 %** |
+| Bench (`python -m src.world.sim.bench`), checkpoints median 10 / 15 / 25 % | 2 / 2 / 2 | 2 / 2 / 4 (best run 11/16) |
+
+The bench still fails: after the fix the path stays on the dashes until the car leaves the road
+(speed 15, seed 1: frames 196–232 all "centre"); the car does not turn enough. Controller
+observation (not changed here): with a low camera a line parallel to the car but on its left looks
+tilted to the right in the image, so the image-space heading term cancels the offset term. With
+`kh = 0` the same runs give 0 departures and 3 checkpoints (then the car stops, line lost).
+
+Optional temporal check (`jump_confirm`, `jump_gate`, OFF by default): a path that jumps more than
+40 px from the previous one must be seen 2 frames in a row, else the frame says "lost". Simulator
+edge share 1.1 % → 0.7 %, but the lecturer's videos lose 2–6 % of their found frames (legitimate
+switches between lines), so it stays off.
+
+Remaining wrong frames in the simulator (~1 %): chains made only of far blobs near the horizon
+(signs, far kerb whose red is too thin to see, painted chevrons) when the near dashes do not chain.
+
+Time: 0.6 ms per real frame (unchanged); ~1.4 ms per 640x360 simulator frame, of which ~0.9 ms is the
+non-integer resize 640 → 424 (INTER_AREA); the colour test itself costs < 0.05 ms.
 
 ## Known failures (frame numbers)
 
@@ -83,6 +129,12 @@ track or the floor; no dashed line is visible, so "lost" is the right answer.
 - The first frame of a run has no history: the seed heuristic can pick a wrong line on very sharp turns.
 
 ## Tests (`tests/pilot/`)
+
+`test_lane_detector_kerbs.py` (9 tests): two frozen simulator frames in a bend with a red/white kerb
+(`sim_kerb_bend_a/b.png`, hand-measured line position; without the colour test the kerb is taken),
+a synthetic red/white kerb next to dashes, a kerb alone (must be lost), grey real frames unchanged by
+the colour test, the optional jump check.
+
 
 26 tests, ~0.1 s: synthetic tracks in both polarities (dark-on-light and light-on-dark), borders
 without dashes (must be lost), blank images, scaling to full size, config validation, tracking +

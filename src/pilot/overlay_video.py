@@ -90,7 +90,7 @@ def _status(pilot: Pilot, frame_index: int, pilot_ms: float, conf: float) -> str
     controller = getattr(pilot, "controller", None)
     if controller is not None:
         d = controller.debug
-        text += f"  {d.state}  e {d.offset:+.2f}  head {d.heading:+.2f}  bend {d.bend:.2f}"
+        text += f"  {d.state}  target {d.offset:+.1f} cm  curv {d.heading:+.3f}/cm  bend {d.bend:.2f}"
     return text
 
 
