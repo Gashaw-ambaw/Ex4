@@ -245,3 +245,18 @@ def test_sink_close_still_sends_the_other_stops_when_one_send_fails(receiver, mo
     sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0)
     sink.close()
     assert received(receiver) == [LECTURER_STOP] * (STOP_REPEATS - 1)
+
+
+class DeadSocket(FlakySocket):
+    """Every send fails, like a WiFi that is gone."""
+
+    def sendto(self, data, address):
+        raise OSError("network is unreachable")
+
+
+def test_a_warning_is_printed_when_no_stop_could_be_sent(monkeypatch, capsys):
+    import src.world.car as car_module
+
+    monkeypatch.setattr(car_module.socket, "socket", DeadSocket)
+    probe(0x80, 0x90, 0.0, "127.0.0.1", 9, stop_gap_s=0)
+    assert "STOP NOT SENT" in capsys.readouterr().out

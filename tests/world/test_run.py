@@ -90,9 +90,8 @@ def test_sim_default_file_name_has_speed_and_seed():
     assert args.out.name == "demo_s15_seed2.mp4" and args.out.parent.name == "sim"
 
 
-def test_probe_bytes_can_be_hex_or_decimal():
+def test_probe_bytes_are_hex():
     assert run.parse_args(["probe", "--throttle", "0x90"]).throttle == 144
-    assert run.parse_args(["probe", "--throttle", "144"]).throttle == 144
     args = run.parse_args(["probe", "--throttle", "0x90"])
     assert args.steer == 0x80 and args.seconds == 2.0  # defaults: straight, 2 s
 
@@ -116,3 +115,41 @@ def test_probe_subcommand_drives_a_local_receiver_then_stops():
         pass
     rx.close()
     assert sent >= 1 and packets[0][10] == 0x88 and packets[-1][10] == 0x80
+
+
+@pytest.mark.parametrize("args", [
+    ["--throttle", "90"],  # decimal: meant 0x90, would be 0x5A (below stop)
+    ["--throttle", "0x7F"],  # below stop (reverse?)
+    ["--throttle", "0xA7"],  # above the car-day limit
+    ["--throttle", "0x80", "--steer", "0x3F"],  # past full left
+    ["--throttle", "0x80", "--steer", "0xC1"],  # past full right
+])
+def test_probe_rejects_unsafe_or_decimal_bytes(args):
+    with pytest.raises(SystemExit):
+        run.parse_args(["probe", *args])
+
+
+def test_probe_accepts_the_edges_of_the_safe_range():
+    args = run.parse_args(["probe", "--throttle", "0xA6", "--steer", "0x40"])
+    assert args.throttle == 0xA6 and args.steer == 0x40
+    assert run.parse_args(["probe", "--throttle", "0x80", "--steer", "0xC0"]).steer == 0xC0
+
+
+def test_video_dry_run_never_sends_to_the_car_ip(tmp_path, monkeypatch):
+    from src.world import car
+
+    video = tmp_path / "v.mp4"
+    w = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 20, (64, 36))
+    for _ in range(3):
+        w.write(np.zeros((36, 64, 3), np.uint8))
+    w.release()
+    addresses = []
+    real_sink = car.CarCommandSink
+
+    def spy(ip=car.CAR_IP, port=car.CONTROL_PORT, stop_gap_s=0.05):
+        addresses.append(ip)
+        return real_sink("127.0.0.1", 9, 0)  # port 9 (discard): nothing listens
+
+    monkeypatch.setattr(car, "CarCommandSink", spy)
+    run.main(["race", "--source", "car", "--video", str(video), "--max-frames", "2", "--out", str(tmp_path)])
+    assert addresses == ["127.0.0.1"]  # no --car-ip with --video: the laptop itself, never the real car

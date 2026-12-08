@@ -17,12 +17,26 @@ SIM_OUT = ROOT / "outputs" / "sim"  # outputs/ is git-ignored: videos never go i
 RACE_OUT = ROOT / "outputs" / "races"  # D22
 
 
-def byte_arg(text: str) -> int:
-    """One packet byte, typed as hex (0x90) or decimal (144)."""
-    value = int(text, 0)
-    if not 0 <= value <= 255:
-        raise argparse.ArgumentTypeError(f"{text} is not a byte (0..255)")
+def hex_byte(text: str, low: int, high: int) -> int:
+    """One packet byte, typed in hex only (0x90): "90" would silently mean 0x5A, below stop."""
+    if not text.lower().startswith("0x"):
+        raise argparse.ArgumentTypeError(f"{text}: write the byte in hex, e.g. 0x90")
+    value = int(text, 16)
+    if not low <= value <= high:
+        raise argparse.ArgumentTypeError(f"{text} is outside the safe range 0x{low:02X}..0x{high:02X}")
     return value
+
+
+def throttle_arg(text: str) -> int:
+    from src.world.car import PROBE_THROTTLE_MAX, THROTTLE_STOP
+
+    return hex_byte(text, THROTTLE_STOP, PROBE_THROTTLE_MAX)  # from stop up; no reverse
+
+
+def steer_arg(text: str) -> int:
+    from src.world.car import STEER_LEFT, STEER_RIGHT
+
+    return hex_byte(text, STEER_LEFT, STEER_RIGHT)  # the lecturer's full left .. full right
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -45,8 +59,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--car-port", type=int, default=None, help="car UDP control port (default 23458)")
     race.add_argument("--video", default=None, help="video file instead of the car camera (test without the car)")
     probe = sub.add_parser("probe", help="car day: send raw steering/throttle bytes for a few seconds, then STOP")
-    probe.add_argument("--throttle", type=byte_arg, required=True, help="throttle byte, hex or decimal (0x80 = stop)")
-    probe.add_argument("--steer", type=byte_arg, default=0x80, help="steering byte (default 0x80 = straight)")
+    probe.add_argument("--throttle", type=throttle_arg, required=True, help="throttle byte in hex, 0x80 (stop) .. 0xA6")
+    probe.add_argument("--steer", type=steer_arg, default=0x80, help="steering byte in hex, 0x40 (left) .. 0xC0 (right), default 0x80")
     probe.add_argument("--seconds", type=float, default=2.0, help="how long to send (default 2)")
     probe.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
     probe.add_argument("--car-port", type=int, default=None, help="car UDP control port (default 23458)")
@@ -104,7 +118,9 @@ def run_race_cmd(args: argparse.Namespace) -> int:
         else:
             source = car.CarFrameSource(url=car.RTSP_URL)
             fps = 20  # ESTIMATE: the car camera sends 20 FPS (product manual); measure on the car (P3.3)
-        sinks = [car.CarCommandSink(args.car_ip or car.CAR_IP, args.car_port or car.CONTROL_PORT)]
+        # A --video dry run must not drive the real car (the laptop may be on the car WiFi): default to the laptop itself.
+        default_ip = "127.0.0.1" if args.video else car.CAR_IP
+        sinks = [car.CarCommandSink(args.car_ip or default_ip, args.car_port or car.CONTROL_PORT)]
     # File names start with the date: outputs/races/<date>_<name>_original.mp4, ..._overlay.mp4, <date>_<name>.csv (D22).
     name = f"{date.today().isoformat()}_{args.name}"
     from src.pilot.race_csv import CsvCommandSink  # A's CSV log: one row per frame of the original video (D4)

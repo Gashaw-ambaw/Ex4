@@ -24,6 +24,8 @@ THROTTLE_STOP = 0x80
 # lift the car, raise the byte one by one, note where the wheels start to turn (MIN_MOVE) and the top safe value (MAX).
 THROTTLE_MIN_MOVE = 0x81  # smallest value that moves the car (guess: one step above stop)
 THROTTLE_MAX = 0x8A  # the lecturer's "gentle forward" = our 100 %; raise slowly on the car
+# Safe range for `run.py probe` on car day (docs/world/car_day.md): no reverse, no full throttle, servo limits.
+PROBE_THROTTLE_MAX = 0xA6  # ESTIMATE: top of the throttle test in web research 2026-12-08; raise here if the car needs more
 STOP_REPEATS = 10  # lecturer's stop_and_center: STOP 10 times, 0.05 s apart (UDP can drop packets)
 
 
@@ -62,16 +64,20 @@ def send_stop_burst(sock, address, gap_s: float) -> None:
     """Send STOP STOP_REPEATS times, then close the socket. A failed send (e.g. WiFi drop) does not end the burst:
     the next STOP may still get through, and the car must stop."""
     stop = packet_from_bytes(STEER_CENTER, THROTTLE_STOP)
+    sent = 0
     try:
         for _ in range(STOP_REPEATS):
             try:
                 sock.sendto(stop, address)
+                sent += 1
             except OSError:
                 pass
             if gap_s:
                 time.sleep(gap_s)
     finally:
         sock.close()
+        if sent == 0:  # only when the system reports the error; a lost UDP packet is not seen here
+            print("STOP NOT SENT: the network failed. Catch the car!")
 
 
 def probe(steer_byte: int, throttle_byte: int, seconds: float, ip: str = CAR_IP, port: int = CONTROL_PORT,
