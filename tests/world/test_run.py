@@ -2,6 +2,8 @@
 
 import socket
 
+import pytest
+
 import cv2
 import numpy as np
 
@@ -86,3 +88,31 @@ def test_race_car_default_name_has_speed():
 def test_sim_default_file_name_has_speed_and_seed():
     args = run.parse_args(["sim", "--speed", "15", "--seed", "2"])
     assert args.out.name == "demo_s15_seed2.mp4" and args.out.parent.name == "sim"
+
+
+def test_probe_bytes_can_be_hex_or_decimal():
+    assert run.parse_args(["probe", "--throttle", "0x90"]).throttle == 144
+    assert run.parse_args(["probe", "--throttle", "144"]).throttle == 144
+    args = run.parse_args(["probe", "--throttle", "0x90"])
+    assert args.steer == 0x80 and args.seconds == 2.0  # defaults: straight, 2 s
+
+
+def test_probe_byte_above_255_is_rejected():
+    with pytest.raises(SystemExit):
+        run.parse_args(["probe", "--throttle", "256"])
+
+
+def test_probe_subcommand_drives_a_local_receiver_then_stops():
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.bind(("127.0.0.1", 0))
+    rx.settimeout(0.5)
+    port = rx.getsockname()[1]
+    sent = run.main(["probe", "--throttle", "0x88", "--seconds", "0.1", "--car-ip", "127.0.0.1", "--car-port", str(port)])
+    packets = []
+    try:
+        while True:
+            packets.append(rx.recv(64))
+    except socket.timeout:
+        pass
+    rx.close()
+    assert sent >= 1 and packets[0][10] == 0x88 and packets[-1][10] == 0x80

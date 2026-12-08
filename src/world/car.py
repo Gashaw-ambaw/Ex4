@@ -9,7 +9,7 @@ import time
 
 import cv2
 
-from src.common import STOP, Command, CommandSink, Frame, FrameSource
+from src.common import Command, CommandSink, Frame, FrameSource
 
 # From the lecturer's code (MEASURED there, not yet on our car).
 CAR_IP = "172.16.11.1"
@@ -41,16 +41,58 @@ def speed_to_byte(speed: int) -> int:
     return round(THROTTLE_MIN_MOVE + (THROTTLE_MAX - THROTTLE_MIN_MOVE) * (speed - 1) / 99)
 
 
-def build_packet(wheel: int, speed: int) -> bytes:
-    """The lecturer's 16-byte drive packet with our wheel and speed in it, and a fresh checksum."""
+def packet_from_bytes(steer_byte: int, throttle_byte: int) -> bytes:
+    """The lecturer's 16-byte drive packet with raw steering and throttle bytes, and a fresh checksum."""
     packet = bytearray(BASE_PACKET)
-    packet[STEERING_BYTE] = wheel_to_byte(wheel)
-    packet[THROTTLE_BYTE] = speed_to_byte(speed)
+    packet[STEERING_BYTE] = steer_byte
+    packet[THROTTLE_BYTE] = throttle_byte
     checksum = 0
     for i in CHECKSUM_INPUTS:
         checksum ^= packet[i]
     packet[CHECKSUM_BYTE] = checksum
     return bytes(packet)
+
+
+def build_packet(wheel: int, speed: int) -> bytes:
+    """The lecturer's 16-byte drive packet with our wheel and speed in it."""
+    return packet_from_bytes(wheel_to_byte(wheel), speed_to_byte(speed))
+
+
+def send_stop_burst(sock, address, gap_s: float) -> None:
+    """Send STOP STOP_REPEATS times, then close the socket. A failed send (e.g. WiFi drop) does not end the burst:
+    the next STOP may still get through, and the car must stop."""
+    stop = packet_from_bytes(STEER_CENTER, THROTTLE_STOP)
+    try:
+        for _ in range(STOP_REPEATS):
+            try:
+                sock.sendto(stop, address)
+            except OSError:
+                pass
+            if gap_s:
+                time.sleep(gap_s)
+    finally:
+        sock.close()
+
+
+def probe(steer_byte: int, throttle_byte: int, seconds: float, ip: str = CAR_IP, port: int = CONTROL_PORT,
+          period_s: float = 0.05, stop_gap_s: float = 0.05) -> int:
+    """Car-day measurement (docs/world/car_day.md): send raw bytes for `seconds`, then STOP. Returns packets sent.
+    Sends every 50 ms like the lecturer's tool (the car may stop if packets stop coming: ESTIMATE).
+    STOP is sent in `finally`, so the car stops even on Ctrl+C."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    packet = packet_from_bytes(steer_byte, throttle_byte)
+    sent = 0
+    start = time.time()
+    # The start time is printed so a phone video of screen + car can measure the delay to motion.
+    print(f"probe start {time.strftime('%H:%M:%S')}.{int(start % 1 * 1000):03d}  steer=0x{steer_byte:02X} throttle=0x{throttle_byte:02X}")
+    try:
+        while time.time() - start < seconds:
+            sock.sendto(packet, (ip, port))
+            sent += 1
+            time.sleep(period_s)
+    finally:
+        send_stop_burst(sock, (ip, port), stop_gap_s)
+    return sent
 
 
 class CarCommandSink(CommandSink):
@@ -70,10 +112,7 @@ class CarCommandSink(CommandSink):
         if self.closed:
             return
         self.closed = True
-        for _ in range(STOP_REPEATS):
-            self.sock.sendto(build_packet(STOP.wheel, STOP.speed), self.address)
-            time.sleep(self.stop_gap_s)
-        self.sock.close()
+        send_stop_burst(self.sock, self.address, self.stop_gap_s)
 
 
 class CarFrameSource(FrameSource):

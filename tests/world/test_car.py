@@ -15,6 +15,8 @@ from src.world.car import (
     CarCommandSink,
     CarFrameSource,
     build_packet,
+    packet_from_bytes,
+    probe,
     speed_to_byte,
     wheel_to_byte,
 )
@@ -178,3 +180,68 @@ def test_source_that_cannot_open_raises():
 
 def test_stop_constant_matches_the_contract():
     assert build_packet(STOP.wheel, STOP.speed) == LECTURER_STOP
+
+
+# Car-day probe (docs/world/car_day.md): raw bytes, so we can find the dead zone and the steering limits on the car.
+def test_packet_from_raw_bytes_is_the_lecturers_packet():
+    assert packet_from_bytes(0x80, 0x8A) == LECTURER_FORWARD
+    assert packet_from_bytes(0x80, 0x80) == LECTURER_STOP
+
+
+def test_probe_sends_the_bytes_for_the_given_time_then_stop(receiver):
+    port = receiver.getsockname()[1]
+    sent = probe(0x80, 0x90, 0.2, "127.0.0.1", port, period_s=0.05, stop_gap_s=0)
+    packets = received(receiver)
+    assert sent >= 3  # 0.2 s / 0.05 s = about 4 packets
+    assert all(p[10] == 0x90 for p in packets[:sent])
+    assert packets[sent:] == [LECTURER_STOP] * STOP_REPEATS  # always ends with STOP
+
+
+def test_probe_sends_stop_even_when_interrupted(receiver, monkeypatch):
+    port = receiver.getsockname()[1]
+    import src.world.car as car_module
+
+    def ctrl_c(_):
+        raise KeyboardInterrupt  # like Ctrl+C in the middle of the probe
+
+    monkeypatch.setattr(car_module.time, "sleep", ctrl_c)
+    with pytest.raises(KeyboardInterrupt):
+        probe(0x80, 0x90, 2.0, "127.0.0.1", port, stop_gap_s=0)
+    assert received(receiver)[-1] == LECTURER_STOP
+
+
+REAL_SOCKET = socket.socket  # kept before the tests patch socket.socket
+
+
+class FlakySocket:
+    """A real UDP socket whose first send fails, like a WiFi drop on car day."""
+
+    def __init__(self, *args):
+        self.real = REAL_SOCKET(*args)
+        self.failed = False
+
+    def sendto(self, data, address):
+        if not self.failed:
+            self.failed = True
+            raise OSError("network is unreachable")
+        return self.real.sendto(data, address)
+
+    def close(self):
+        self.real.close()
+
+
+def test_probe_still_sends_the_other_stops_when_one_send_fails(receiver, monkeypatch):
+    import src.world.car as car_module
+
+    monkeypatch.setattr(car_module.socket, "socket", FlakySocket)
+    probe(0x80, 0x90, 0.0, "127.0.0.1", receiver.getsockname()[1], stop_gap_s=0)  # 0 s: only the STOP burst
+    assert received(receiver) == [LECTURER_STOP] * (STOP_REPEATS - 1)
+
+
+def test_sink_close_still_sends_the_other_stops_when_one_send_fails(receiver, monkeypatch):
+    import src.world.car as car_module
+
+    monkeypatch.setattr(car_module.socket, "socket", FlakySocket)
+    sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0)
+    sink.close()
+    assert received(receiver) == [LECTURER_STOP] * (STOP_REPEATS - 1)

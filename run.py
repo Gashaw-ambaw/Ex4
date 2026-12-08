@@ -1,7 +1,8 @@
 """The single entry point of the project (D28): `sim` records a simulator demo, `race` records a race (D22).
 Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outputs/sim/demo_s15_seed1.mp4]
        python run.py race --source sim [--speed 15] [--seed 1] [--max-frames 1200] [--name ...] [--out outputs/races]
-       python run.py race --source car [--speed 10] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]"""
+       python run.py race --source car [--speed 10] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
+       python run.py probe --throttle 0x90 [--steer 0x80] [--seconds 2] [--car-ip ...] [--car-port ...]  (car day)"""
 
 from __future__ import annotations
 
@@ -14,6 +15,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SIM_OUT = ROOT / "outputs" / "sim"  # outputs/ is git-ignored: videos never go into git (R42)
 RACE_OUT = ROOT / "outputs" / "races"  # D22
+
+
+def byte_arg(text: str) -> int:
+    """One packet byte, typed as hex (0x90) or decimal (144)."""
+    value = int(text, 0)
+    if not 0 <= value <= 255:
+        raise argparse.ArgumentTypeError(f"{text} is not a byte (0..255)")
+    return value
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -35,6 +44,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
     race.add_argument("--car-port", type=int, default=None, help="car UDP control port (default 23458)")
     race.add_argument("--video", default=None, help="video file instead of the car camera (test without the car)")
+    probe = sub.add_parser("probe", help="car day: send raw steering/throttle bytes for a few seconds, then STOP")
+    probe.add_argument("--throttle", type=byte_arg, required=True, help="throttle byte, hex or decimal (0x80 = stop)")
+    probe.add_argument("--steer", type=byte_arg, default=0x80, help="steering byte (default 0x80 = straight)")
+    probe.add_argument("--seconds", type=float, default=2.0, help="how long to send (default 2)")
+    probe.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
+    probe.add_argument("--car-port", type=int, default=None, help="car UDP control port (default 23458)")
     args = parser.parse_args(argv)
     # Default names, filled in after parsing because they depend on speed and seed.
     if args.command == "sim" and args.out is None:
@@ -109,6 +124,10 @@ def main(argv: list[str] | None = None):
         return run_sim(args)
     if args.command == "race":
         return run_race_cmd(args)
+    if args.command == "probe":
+        from src.world import car
+
+        return car.probe(args.steer, args.throttle, args.seconds, args.car_ip or car.CAR_IP, args.car_port or car.CONTROL_PORT)
 
 
 if __name__ == "__main__":

@@ -65,7 +65,7 @@ def main() -> None:
     from src.pilot.lane_pilot import LanePilot  # imported here: only the command line needs the real pilot
 
     rows = []
-    for speed in (10, 15, 25):  # max speed in % (ESTIMATE: the speeds we want to compare)
+    for speed in (15, 20, 25, 30, 40):  # max speed in % (ESTIMATE: A's tested range 15-30; 40 to check A's claim)
 
         def make_pilot(speed=speed) -> Pilot:  # a new pilot for every seed, so nothing is remembered between runs
             pilot = LanePilot()
