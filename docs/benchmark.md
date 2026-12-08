@@ -86,6 +86,6 @@ after 60 s or when the car is off the road for 0.75 s.
 - B.1 is closed ([D38](decisions.md)). Left to do: measure the car centre on the car (P3.3).
 - Random steering jitter and camera shake: the car shakes in the real videos (uneven floor, size, balance), but the
   simulator has none. Measure on the car or in the videos first, then add it as a separate step (ESTIMATE until then).
-- The list of real videos, and who records the race videos (D22 vs R33/R34, see [test plan](test_plan.md) TC-11, TC-12).
+- The list of real videos. (Race videos: WORLD records them, D22, R33/R34.)
 - N seeds: measure how many are needed for a stable result.
 - `departures` counts each change from on-road to off-road with `Track.on_road` (rear-axle point, see Metrics).

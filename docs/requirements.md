@@ -76,8 +76,8 @@ Note on the statement itself (page 1 images checked by the conductor on a render
 | R30 | [PERF] | PILOT | Define a benchmark for the car, both in simulation and on real videos. | TD7 (same line) |
 | R31 | [DOC] | SHARED | A testing strategy document. | TD8 "Define a testing strategy." |
 | R32 | [PROCESS] | PILOT | Perform a set of races (more than one). | TD9 "Perform a set of races" |
-| R33 | [FUNC] | PILOT | For every race record the original video. | TD9 "make sure to record everything: Original video" |
-| R34 | [FUNC] | PILOT | For every race record the overlay video. | TD9 "Overlay Video" |
+| R33 | [FUNC] | WORLD | For every race record the original video. | TD9 "make sure to record everything: Original video" |
+| R34 | [FUNC] | WORLD | For every race record the overlay video. | TD9 "Overlay Video" |
 | R35 | [FUNC] | PILOT | For every race record a CSV with columns time, frame, wheel, speed (one row per command), at the original video frame rate. | TD9 "CSV file with <time, frame. wheel, and speed> commands at the original video frame rate." |
 | R36 | [DEMO] | SHARED | Perform a demo in class and record it well (the demo itself is recorded). | TD10 "Perform a well-recorded demo in class." |
 | R37 | [DEMO] | SHARED | Take part in the actual races in TA sessions and in class. | G3 "The actual racing will be held in TA sessions and in class" |
