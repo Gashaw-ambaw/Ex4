@@ -1,0 +1,26 @@
+# Car day: what to measure on the real car
+
+The first day with the car (2026-12-09). Goal: replace the ESTIMATE numbers in the simulator and the controller with
+MEASURED ones, and try one autonomous run. Do the steps in this order. Every value we write down gets "MEASURED (car day, date)".
+
+Tools: `python run.py probe` (raw bytes, then always STOP), the lecturer's my-car-control, a ruler or the K6 mat, a phone camera.
+Safety: start every probe with the car lifted (wheels in the air) or on the mat with a hand ready. Ctrl+C also sends STOP.
+The car may have no reliable failsafe: if the link drops it may keep driving (ESTIMATE, web research 2026-12-08). One person always stands ready to catch the car.
+"A:" = a field of A's `ControllerConfig` (`src/pilot/controller.py`).
+
+| # | What | How | The number goes to |
+|---|---|---|---|
+| 1 | Setup | Remote off, car on, the maker's app closed, laptop on the car WiFi | - |
+| 2 | Video stream | Does `RTSP_URL` (`src/world/car.py`) open in the lecturer's tool? Note resolution and FPS (now 20 FPS, ESTIMATE from the product manual). If RTSP does not open: try UDP video on port 1234, with the start messages sent to port 23459 (ESTIMATE, web research 2026-12-08), and tell B | `car.py` `RTSP_URL`; the `fps = 20` line in `run.py`; `params.py` `img_w/img_h`, `control_hz`; A: `nominal_dt` |
+| 3 | STOP works | `python run.py probe --throttle 0x80`: the car must not move | - |
+| 4 | Lost link | Lifted car: `probe --throttle 0x90 --seconds 10`, switch off the laptop WiFi after 2 s. Do the wheels stop, and after how long? (Today unknown) | safety note for B and A |
+| 5 | Throttle | Lifted: `probe --throttle` from 0x8B up, one step at a time, up to 0xA6 at most (below about 0x8B the car may not move: ESTIMATE, web research 2026-12-08; so our 100 % = 0x8A may not move it). Note the lowest byte where the wheels turn; if 0x8B already turns them, step down to find it. Then on the mat, each byte from there up, 2 s: distance with the ruler -> cm/s | `car.py` `THROTTLE_MIN_MOVE/MAX` (the cm/s list = the calibration table `speed_to_byte` names); `params.py` `speed_max_cm_s`; A: `top_speed_cm_s` |
+| 6 | Steering | Lifted: `--steer` 0x40, 0x60, 0x80, 0xA0, 0xC0 with `--throttle 0x80`: is 0x40 full left, 0x80 straight, and the steps even? Then on the mat at full left and full right with the slowest throttle: measure the circle radius R; angle = atan(wheelbase / R). If left and right differ, use the smaller one | `car.py` `STEER_LEFT/RIGHT`; `params.py` `max_steer_deg`; A: `max_steer_deg` |
+| 7 | Car size | Wheelbase (front to rear axle, cm); where the car centre is, compared with the rear axle (D38) | `params.py` `wheelbase_cm`; A: `wheelbase_cm` (now 6.0 vs 4.5 in params); D38 |
+| 8 | Camera | Lens height above the floor (cm); photo from the side for the pitch; save one frame with the car on the start strip of the K6 mat, so B can refit the camera (now: FOV 98.2 deg and k1 0.37, MEASURED by fitting on the K6 video, D37) | `params.py` `cam_height_cm`, `cam_pitch_deg`, `cam_fov_deg`, `lens_k1`; A: `camera_center` |
+| 9 | Delay | (a) Command: phone video of the screen and the car while `probe --throttle 0x90` starts: ms from the printed start line to the first wheel motion. (b) Camera: the car camera films a phone stopwatch; the stream on the laptop shows the old time; the difference = camera delay | `params.py` `cmd_delay_ms`; A: `latency_s` = (a) + (b) + processing |
+| 10 | First autonomous try | First put the step 5 numbers in `car.py`. Then `python run.py race --source car --speed 20` (ESTIMATE: A's `min_speed` is 20 %) on the K6 mat. Keep the two videos and the CSV (`outputs/races/`) | `docs/benchmark.md` (real run) |
+| 11 | Send the numbers to A | All numbers from 2-9 in one message | A's `ControllerConfig` |
+
+After the day: put the numbers in `params.py`, run `python -m src.world.sim.bench` again, and compare with the
+results of 2026-12-08 in [benchmark](../benchmark.md).
