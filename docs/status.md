@@ -32,6 +32,7 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-06 | B | Wrote `src/world/sim/bench.py` (+7 tests, 104 passed): runs seeds 1..5 and prints the Results rows. First run (MEASURED): LanePilot at 10, 15 and 25% leaves the road at the first right corner in all 15 runs (0 clean laps, 2 of 16 checkpoints). Departure defined by the lecturer (half of the car outside the road, D38); the simulator checks the rear axle, about 3 cm behind the centre (ESTIMATE) |
 | 2026-12-07 | B | `run.py sim` + `src/world/sim/demo.py` (test first, +6 tests, 110 passed): records a demo video (camera with A's overlay + map from above). First run (MEASURED): LanePilot 15% leaves the road at the first right corner (209 frames, 2 of 16 checkpoints). Final demo waits for a controller fix |
 | 2026-12-08 | Both | Agreed: WORLD records the original video, `run.py` writes the overlay video (`draw_overlay`), PILOT writes the CSV through a CommandSink in `src/pilot/` (D22). R33/R34 changed to WORLD |
+| 2026-12-08 | B | First corner analysed (temporary scripts, A's code unchanged): wheelbase alone does not fix it; in LanePilot the heading term cancels the offset term on the straight, the turn starts late so the line leaves the image, and the detector then takes the red-white curb as the line. Message with two fix options sent to A |
 
 ## Next
 | Who | What |

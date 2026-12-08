@@ -38,6 +38,10 @@ All numbers here are MEASURED in the spike runs (private notes, not in git).
   So a single successful run proves little; compare several seeds.
 - At 30% speed and above, the first corner fails: one frame reads the red-white curb as the line, then the
   100 ms delay does not leave time to recover.
+- Wheelbase is not the cause (MEASURED 2026-12-07, bench seeds 1..5 at 10/15/25%, 30 deg): with 6, 5, 4.5 and 4 cm
+  LanePilot passes 2 of 16 checkpoints (median), except 4 cm at 25% (6 of 16). The car spec gives 7.35 cm length, so a
+  6 cm wheelbase is likely too long (about 4.5 cm from the product photo, ESTIMATE); the change waits until A's
+  controller fix, so both use the same simulator.
 - The lap route and direction are not confirmed by the lecturer.
 - No true centerline ground truth, so detector accuracy is an upper bound.
 
