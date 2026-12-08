@@ -59,7 +59,7 @@ def run_sim(args: argparse.Namespace):
     # One result line, the same numbers as the benchmark (docs/benchmark.md).
     print(f"video: {args.out}  ({time.time() - start:.0f} s to run)")
     print(f"lap={score.full_lap} lap_time_s={score.lap_time_s} departures={score.departures} "
-          f"offroad_s={score.offroad_s:.2f} checkpoints={score.checkpoints_passed}/16 frames={score.frames}")
+          f"offroad_s={score.offroad_s:.2f} checkpoints={score.checkpoints_passed}/{score.checkpoints_total} frames={score.frames}")
     return score
 
 
@@ -90,9 +90,13 @@ def run_race_cmd(args: argparse.Namespace) -> int:
             source = car.CarFrameSource(url=car.RTSP_URL)
             fps = 20  # ESTIMATE: the car camera sends 20 FPS (product manual); measure on the car (P3.3)
         sinks = [car.CarCommandSink(args.car_ip or car.CAR_IP, args.car_port or car.CONTROL_PORT)]
-    # Later: + A's CSV sink in `sinks` (D22).
-    # File names start with the date: outputs/races/<date>_<name>_original.mp4 (D22).
-    recorder = RaceRecorder(args.out, f"{date.today().isoformat()}_{args.name}", fps=fps)
+    # File names start with the date: outputs/races/<date>_<name>_original.mp4, ..._overlay.mp4, <date>_<name>.csv (D22).
+    name = f"{date.today().isoformat()}_{args.name}"
+    from src.pilot.race_csv import CsvCommandSink  # A's CSV log: one row per frame of the original video (D4)
+
+    # After the car/sim sink on purpose: sinks close in this order, so the car gets STOP before any file closes.
+    sinks.append(CsvCommandSink(args.out, name))
+    recorder = RaceRecorder(args.out, name, fps=fps)
     # A race does not stop when the car leaves the road: it runs until max_frames (60 s) or Ctrl+C.
     frames = run_race(source, pilot, sinks, recorder, max_frames=args.max_frames)
     print(f"original: {recorder.original_path}\noverlay:  {recorder.overlay_path}\nframes={frames}")

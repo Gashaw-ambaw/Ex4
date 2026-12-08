@@ -34,8 +34,8 @@ def test_full_route_then_start_strip_is_a_lap():
 def test_short_loop_back_to_the_start_is_not_a_lap():
     short = [START, *TRACK.checkpoints[:6], START]  # comes back to the strip after six checkpoints
     lap = feed(densify(short))
-    # Checkpoint 7 lies 7 cm from the start point (the short loop passes there), so 7 are counted. No lap.
-    assert not lap.done and lap.passed == 7 < len(TRACK.checkpoints)
+    # Six checkpoints passed, then back in the start strip: not a lap (the middle S and the left side are missing).
+    assert not lap.done and lap.passed == 6 < len(TRACK.checkpoints)
 
 
 def test_skipping_a_checkpoint_blocks_the_lap():

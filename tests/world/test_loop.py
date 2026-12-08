@@ -66,6 +66,13 @@ def test_a_run_without_a_lap_reports_no_lap_time():
     assert not score.full_lap and score.lap_time_s is None and score.checkpoints_passed == 0
 
 
+def test_score_knows_how_many_checkpoints_the_track_has():
+    # run.py and bench.py print "passed/total"; the total comes from the track, not a fixed number.
+    sim = Simulator(FAST)
+    score = drive(sim, FixedPilot(50, 0), max_frames=2)
+    assert score.checkpoints_total == len(sim.track.checkpoints)
+
+
 def test_score_can_be_listed_as_a_plain_dict():
     # The benchmark prints the score as a table row, so it must turn into a dict with these names.
     d = drive(Simulator(FAST), FixedPilot(50, 0), max_frames=5).as_dict()

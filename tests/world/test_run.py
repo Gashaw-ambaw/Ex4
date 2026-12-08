@@ -12,7 +12,10 @@ def test_sim_subcommand_writes_the_demo_video_and_returns_the_score(tmp_path, ca
     out = tmp_path / "demo.mp4"
     score = run.main(["sim", "--speed", "10", "--max-frames", "3", "--out", str(out)])
     assert out.exists() and score.frames == 3
-    assert "departures" in capsys.readouterr().out  # the result line is printed
+    printed = capsys.readouterr().out
+    assert "departures" in printed  # the result line is printed
+    # passed/total from the track, then a space before the next field
+    assert f"checkpoints=0/{score.checkpoints_total} frames=3" in printed
 
 
 def test_race_subcommand_writes_original_and_overlay_videos(tmp_path, capsys):
@@ -20,6 +23,34 @@ def test_race_subcommand_writes_original_and_overlay_videos(tmp_path, capsys):
     assert frames == 3
     assert len(list(tmp_path.glob("*_t_original.mp4"))) == 1 and len(list(tmp_path.glob("*_t_overlay.mp4"))) == 1
     assert "original" in capsys.readouterr().out
+
+
+def test_race_writes_the_csv_with_one_row_per_frame(tmp_path):
+    # A's CSV sink (D22, FR-13): <date>_<name>.csv next to the two videos, one row per frame of the original video.
+    frames = run.main(["race", "--source", "sim", "--max-frames", "3", "--name", "t", "--out", str(tmp_path)])
+    files = list(tmp_path.glob("*_t.csv"))
+    assert len(files) == 1
+    lines = files[0].read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "time,frame,wheel,speed"
+    assert len(lines) - 1 == frames  # the simulator skips no frame, so rows = processed frames
+
+
+def test_race_csv_sink_comes_after_the_car_sink(tmp_path, monkeypatch):
+    # Sinks close in list order: the car/sim sink must be first, so the car gets STOP before the CSV file closes.
+    import src.world.race as race
+    from src.pilot.race_csv import CsvCommandSink
+    from src.world.sim.simulator import SimCommandSink
+
+    seen = {}
+    real = race.run_race
+
+    def spy(source, pilot, sinks, recorder, max_frames):
+        seen["types"] = [type(s) for s in sinks]
+        return real(source, pilot, sinks, recorder, max_frames=max_frames)
+
+    monkeypatch.setattr(race, "run_race", spy)
+    run.main(["race", "--source", "sim", "--max-frames", "2", "--name", "t", "--out", str(tmp_path)])
+    assert seen["types"] == [SimCommandSink, CsvCommandSink]
 
 
 def test_race_default_name_has_speed_and_seed():
@@ -44,6 +75,7 @@ def test_race_on_the_car_path_with_a_video_file_and_a_local_receiver(tmp_path):
     rx.close()
     assert frames >= 1 and len(first) == 16  # at least one drive packet reached the "car"
     assert len(list(out.glob("*_t_original.mp4"))) == 1 and len(list(out.glob("*_t_overlay.mp4"))) == 1
+    assert len(list(out.glob("*_t.csv"))) == 1  # the car race writes the CSV too
 
 
 def test_race_car_default_name_has_speed():

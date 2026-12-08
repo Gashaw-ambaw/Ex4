@@ -49,6 +49,19 @@ def test_checkpoints_are_ordered_along_the_road():
     assert math.dist(cps[0], t.start_pose[:2]) > 20.0  # the first checkpoint is not the start itself
 
 
+def test_no_two_checkpoints_on_top_of_each_other():
+    # All pairs, not only neighbours: a route that drives one side twice has two points in the same place.
+    cps = Track(P).checkpoints
+    pairs = [(i, j) for i in range(len(cps)) for j in range(i + 1, len(cps))]
+    assert all(math.dist(cps[i], cps[j]) >= 10.0 for i, j in pairs)
+
+
+def test_last_checkpoint_is_next_to_the_start():
+    # The lap ends in the start strip, so the last checkpoint along the dashed line is just before it.
+    t = Track(P)
+    assert math.dist(t.checkpoints[-1], t.start_pose[:2]) < 15.0
+
+
 def test_loading_does_not_depend_on_the_working_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert Track(P).road.any()

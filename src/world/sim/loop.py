@@ -22,6 +22,7 @@ class RunScore:
     offroad_s: float = 0.0  # total time the car spent off the road
     first_off_cm: float | None = None  # distance driven when the car first left the road
     checkpoints_passed: int = 0
+    checkpoints_total: int = 0  # how many checkpoints the track has (printed as passed/total)
     full_lap: bool = False
     lap_time_s: float | None = None
     line_found_frames: int = 0  # frames where the pilot saw the line
@@ -45,7 +46,7 @@ def drive(
     hz = sim.p.control_hz
     source, sink = SimFrameSource(sim), SimCommandSink(sim)
     lap = LapTracker(sim.track)
-    score = RunScore()
+    score = RunScore(checkpoints_total=len(sim.track.checkpoints))
     off_run = 0  # frames in a row off the road
     pilot.reset()
     for _ in range(max_frames):

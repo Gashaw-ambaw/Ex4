@@ -77,7 +77,7 @@ def main() -> None:
         print(f"LanePilot, max speed {speed}%  ({time.time() - start:.0f} s to run {len(runs)} seeds)")
         for seed, r in zip(SEEDS, runs):  # one line per seed, to see which run failed
             print(f"  seed {seed}: lap={r.full_lap} departures={r.departures} offroad_s={r.offroad_s:.2f} "
-                  f"checkpoints={r.checkpoints_passed}/16 frames={r.frames}")
+                  f"checkpoints={r.checkpoints_passed}/{r.checkpoints_total} frames={r.frames}")
         rows.append(results_row(f"LanePilot, max speed {speed}%", summarize(runs)))
     # The table header and the rows: copy them into the Results table of docs/benchmark.md.
     print("\n| Parameter set | Clean laps / N | Departures (median) | `offroad_s` (median) | Checkpoints (median) "
