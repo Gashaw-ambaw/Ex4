@@ -79,6 +79,11 @@ A code change is accepted only if its simulator ranking is not worse than the la
 | A's controller fix (1592c9a), 20%, new checkpoint order | 4 / 5 | 0 | - | 15 | - |
 | A's controller fix (1592c9a), 25%, new checkpoint order | 1 / 5 | 1 | - | 9 | - |
 | A's controller fix (1592c9a), 30%, new checkpoint order | 1 / 5 | 2 | - | 9 | - |
+| A's dashes on the floor (e672bc1), 15% | 5 / 5 | 0 | 0.00 | 15 | - |
+| A's dashes on the floor (e672bc1), 20% | 5 / 5 | 0 | 0.00 | 15 | - |
+| A's dashes on the floor (e672bc1), 25% | 5 / 5 | 0 | 0.00 | 15 | - |
+| A's dashes on the floor (e672bc1), 30% | 5 / 5 | 0 | 0.00 | 15 | - |
+| A's dashes on the floor (e672bc1), 40% | 5 / 5 | 0 | 0.00 | 15 | - |
 
 ### Run notes (what, how, result)
 **2026-12-06, first run (MEASURED, B).** Command: `python -m src.world.sim.bench` (seeds 1..5, `SimParams` defaults,
@@ -104,7 +109,15 @@ middle S, left side; 15 points) before the file was changed; `offroad_s` was not
 - Lap time (clean laps): about 58 s at 15%, 44 s at 20%, 42 s at 25%, 39 s at 30%. 15% is just under 60 s.
 - Failures: bottom of the right U (6/15), middle S (7/15), left U (9-10/15).
 - After this run A pushed e672bc1 (dashes chained on the floor plane; A reports 60/60 clean laps, seeds 1..10, 15-40%).
-  Not measured by B yet: the next bench run.
+  Measured by B in the next run (below).
+
+**2026-12-08, A's fix e672bc1 (MEASURED, B).** Code: main at ec366b5 (A's e672bc1 + the 15 checkpoints; only the speed
+list in `bench.py` changed), wheelbase 4.5 cm, seeds 1..5, 60 s per run, `python -m src.world.sim.bench`.
+- 25 of 25 runs: clean lap, 0 departures, 15/15 checkpoints, at every speed from 15% to 40%. A's 60/60 claim holds here.
+- Lap time (frames / 20 Hz, so about): 57 s at 15%, 43 s at 20%, 41.5 s at 25%, 39 s at 30%, 34 s at 40%.
+  15% is close to the 60 s limit.
+- Run time: 1223 s (15%), 566 s (20%), 492 s (25%), 460 s (30%), 432 s (40%) for 5 seeds each, on B's laptop.
+- Limit: the car values in the simulator are still ESTIMATE; the car day (2026-12-09) may change the picture.
 
 ## Open
 - B.1 is closed ([D38](decisions.md)). Left to do: measure the car centre on the car (P3.3).
