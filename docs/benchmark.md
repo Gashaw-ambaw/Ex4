@@ -21,7 +21,7 @@ has been off the road for 0.75 s in a row (`stop_off_road_s`, code default, ESTI
 ### Simulator, per run (fields of `RunScore`, `src/world/sim/loop.py`)
 | Metric | Field | Better | Requirement / test |
 |---|---|---|---|
-| Clean lap | `full_lap`, `lap_time_s` < 60, `departures` = 0 | yes | NFR-03 / TC-18 |
+| Clean lap | `full_lap`, `lap_time_s` < 60, `departures` = 0 | higher | NFR-03 / TC-18 |
 | Departures | `departures` (in `RunScore`; +1 each time the car goes from road to off-road) | lower | FR-15 / TC-15 |
 | Time off the road | `offroad_s` | lower (the car comes back faster) | FR-15 / TC-15 |
 | Progress | `checkpoints_passed` of `checkpoints_total` = 15 (MEASURED: `src/world/sim/assets/route_checkpoints.csv`) | higher | FR-15 / TC-15 |
@@ -92,7 +92,7 @@ after 60 s or when the car is off the road for 0.75 s.
 - All 15 runs ended the same way: one departure after 2 of 16 checkpoints (the first right corner), then the stop.
 - The seed barely matters here: runs differ by a few frames only (for example 300 to 305 frames at 10%).
 - Run time: 171 s (10%), 114 s (15%), 83 s (25%) for 5 seeds each, on B's laptop.
-- Meaning: this is the baseline. The cause is not known yet: the controller (PILOT) or the simulator values that are
+- Meaning: this is the baseline (cause found and fixed 2026-12-08, see the runs below). The cause was not known yet: the controller (PILOT) or the simulator values that are
   still ESTIMATE (max steering angle, camera height). Pure Pursuit in the spike did a lap at 25% (see [status](status.md)).
 
 **2026-12-08, wheelbase 4.5 cm (MEASURED, B).** Same command and seeds; `SimParams.wheelbase_cm` changed from 6 to
@@ -113,16 +113,19 @@ middle S, left side; 15 points) before the file was changed; `offroad_s` was not
 
 **2026-12-08, A's fix e672bc1 (MEASURED, B).** Code: main at ec366b5 (A's e672bc1 + the 15 checkpoints; only the speed
 list in `bench.py` changed), wheelbase 4.5 cm, seeds 1..5, 60 s per run, `python -m src.world.sim.bench`.
-- 25 of 25 runs: clean lap, 0 departures, 15/15 checkpoints, at every speed from 15% to 40%. A's 60/60 claim holds here.
+- 25 of 25 runs: clean lap, 0 departures, 15/15 checkpoints, at every speed from 15% to 40%. This matches A's claim on
+  seeds 1..5 (B did not run seeds 6..10 or 35%).
 - Lap time (frames / 20 Hz, so about): 57 s at 15%, 43 s at 20%, 41.5 s at 25%, 39 s at 30%, 34 s at 40%.
   15% is close to the 60 s limit.
 - Run time: 1223 s (15%), 566 s (20%), 492 s (25%), 460 s (30%), 432 s (40%) for 5 seeds each, on B's laptop.
 - Limit: the car values in the simulator are still ESTIMATE; the car day (2026-12-09) may change the picture.
 
 ## Open
-- B.1 is closed ([D38](decisions.md)). Left to do: measure the car centre on the car (P3.3).
+- B.1 is closed ([D38](decisions.md)). Left to do: measure the car centre on the car (P3.3, car day 2026-12-09).
 - Random steering jitter and camera shake: the car shakes in the real videos (uneven floor, size, balance), but the
   simulator has none. Measure on the car or in the videos first, then add it as a separate step (ESTIMATE until then).
 - The list of real videos. (Race videos: WORLD records them, D22, R33/R34.)
-- N seeds: measure how many are needed for a stable result.
+- N seeds: measure how many are needed for a stable result (A used seeds 1..10).
+- All runs are now clean (2026-12-08), so the ranking can no longer tell two parameter sets apart. Next: add the
+  median lap time as rule 5 (`bench.py` does not print it yet).
 - `departures` counts each change from on-road to off-road with `Track.on_road` (rear-axle point, see Metrics).

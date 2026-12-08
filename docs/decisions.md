@@ -75,7 +75,8 @@ behind the car centre. It is exact only after we measure the centre on the real 
 Why: the lecturer gave the definition; the assignment only says "without getting out of the lane".
 
 ## D39 — Stop the car with Ctrl+C, pressed once
-To stop a probe or a race by hand, press Ctrl+C once; the code then sends STOP 10 times (`send_stop_burst`, tested).
+To stop a probe or a race by hand, press Ctrl+C once; the code then sends STOP 10 times (`send_stop_burst`; Ctrl+C tested
+for `probe`, the race uses the same burst in `CarCommandSink.close`). A second Ctrl+C cuts the burst short.
 Why: Ctrl+C is built into the system and needs no extra code; Ctrl+S only freezes the terminal while the car keeps driving.
 
 ---

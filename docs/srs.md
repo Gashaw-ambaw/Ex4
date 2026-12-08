@@ -95,3 +95,4 @@ Parameter names used in all documents: `WHEEL_STRAIGHT` (50), `MIN_FPS` (20), `M
 4. Benchmark score (FR-15): a metric is proposed in [benchmark](benchmark.md); open until confirmed (it depends on B.1).
 5. Loop counting in a race: who counts and where the start line is.
 6. Mapping of wheel % and speed % to the real car's command values (after receiving the car).
+7. The white track: no top-down picture and no sizes yet, so the simulator has only the K6 mat (requirements Q16).

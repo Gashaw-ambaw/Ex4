@@ -24,8 +24,8 @@ flowchart LR
 | Car source (RTSP) and sink (UDP) | WORLD | src/world/car.py (`run.py race --source car`) | partly: tested with a video file and a local UDP receiver, not yet on the car |
 | Pilot (LanePilot) | PILOT | src/pilot/lane_pilot.py | exists |
 | Overlay | PILOT | src/pilot/overlay.py, overlay_video.py | exists |
-| Race CSV log (a sink) | PILOT | per-video CSV in overlay_video.py; race sink not yet | partly |
-| `run.py` (single entry point, D28) | WORLD | run.py (`sim`, `race`), src/world/sim/demo.py, src/world/race.py | partly |
+| Race CSV log (a sink) | PILOT | per-video CSV in overlay_video.py; race sink `src/pilot/race_csv.py` (used in `run.py race`) | exists |
+| `run.py` (single entry point, D28) | WORLD | run.py (`sim`, `race`, `probe` = car-day measuring tool for SRS B.6, [car day](world/car_day.md)), src/world/sim/demo.py, src/world/race.py | partly |
 | Phone web app (D5) | WORLD | not yet | planned |
 
 Zones and who edits what: see [CONTRIBUTING](../CONTRIBUTING.md).
