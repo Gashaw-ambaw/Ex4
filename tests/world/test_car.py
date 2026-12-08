@@ -11,6 +11,7 @@ from src.common import STOP, Command, Frame
 from src.world.car import (
     STOP_REPEATS,
     THROTTLE_MAX,
+    THROTTLE_MIN_MOVE,
     CarCommandSink,
     CarFrameSource,
     build_packet,
@@ -40,9 +41,20 @@ def test_wheel_maps_0_50_100_to_full_left_straight_full_right():
     assert (wheel_to_byte(0), wheel_to_byte(50), wheel_to_byte(100)) == (0x40, 0x80, 0xC0)
 
 
-def test_speed_is_linear_from_stop_to_throttle_max():
+def test_speed_0_is_stop_and_100_is_throttle_max():
     assert speed_to_byte(0) == 0x80 and speed_to_byte(100) == THROTTLE_MAX
-    assert 0x80 < speed_to_byte(50) < THROTTLE_MAX
+
+
+def test_every_speed_above_0_moves_the_car():
+    # No dead zone: 1 % already sends the smallest value that moves the car.
+    assert speed_to_byte(1) == THROTTLE_MIN_MOVE
+    assert all(speed_to_byte(s) >= THROTTLE_MIN_MOVE for s in range(1, 101))
+
+
+def test_speed_is_linear_between_min_move_and_max():
+    values = [speed_to_byte(s) for s in range(1, 101)]
+    assert values == sorted(values)  # faster never gives a smaller byte
+    assert THROTTLE_MIN_MOVE < speed_to_byte(50) < THROTTLE_MAX
 
 
 @pytest.fixture

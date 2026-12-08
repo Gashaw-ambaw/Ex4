@@ -20,7 +20,10 @@ STEERING_BYTE, THROTTLE_BYTE, CHECKSUM_BYTE = 9, 10, 14
 CHECKSUM_INPUTS = (9, 10, 11)  # bytes XORed together into the checksum
 STEER_LEFT, STEER_CENTER, STEER_RIGHT = 0x40, 0x80, 0xC0  # lecturer: key A lowers the value (left: ESTIMATE, check on the car)
 THROTTLE_STOP = 0x80
-THROTTLE_MAX = 0x8A  # ESTIMATE: the lecturer's "gentle forward" = our 100 %; raise slowly on the car (Q12)
+# The useful throttle range of the car. Both ESTIMATE until measured on the car (P3.3, Q12):
+# lift the car, raise the byte one by one, note where the wheels start to turn (MIN_MOVE) and the top safe value (MAX).
+THROTTLE_MIN_MOVE = 0x81  # smallest value that moves the car (guess: one step above stop)
+THROTTLE_MAX = 0x8A  # the lecturer's "gentle forward" = our 100 %; raise slowly on the car
 STOP_REPEATS = 10  # lecturer's stop_and_center: STOP 10 times, 0.05 s apart (UDP can drop packets)
 
 
@@ -30,8 +33,12 @@ def wheel_to_byte(wheel: int) -> int:
 
 
 def speed_to_byte(speed: int) -> int:
-    """Speed % (0 to 100, no reverse) -> throttle byte, linear from stop to THROTTLE_MAX."""
-    return round(THROTTLE_STOP + (THROTTLE_MAX - THROTTLE_STOP) * speed / 100)
+    """Speed % (0 to 100, no reverse) -> throttle byte. 0 = stop; 1-100 = linear from THROTTLE_MIN_MOVE to THROTTLE_MAX,
+    so every speed above 0 really moves the car (no dead zone).
+    Upgrade path: if the car turns out not linear, replace this body by a calibration table (% -> byte) measured on the car."""
+    if speed <= 0:
+        return THROTTLE_STOP
+    return round(THROTTLE_MIN_MOVE + (THROTTLE_MAX - THROTTLE_MIN_MOVE) * (speed - 1) / 99)
 
 
 def build_packet(wheel: int, speed: int) -> bytes:
