@@ -1,0 +1,168 @@
+"""Tests for the real-car adapter (src/world/car.py): the lecturer's packet, % -> byte values, the UDP sink, the camera source."""
+
+import socket
+import threading
+import time
+
+import numpy as np
+import pytest
+
+from src.common import STOP, Command, Frame
+from src.world.car import (
+    STOP_REPEATS,
+    THROTTLE_MAX,
+    CarCommandSink,
+    CarFrameSource,
+    build_packet,
+    speed_to_byte,
+    wheel_to_byte,
+)
+
+LECTURER_STOP = bytes.fromhex("ca 47 d5 00 00 00 00 00 66 80 80 80 00 00 80 99")  # stop and centred
+LECTURER_FORWARD = bytes.fromhex("ca 47 d5 00 00 00 00 00 66 80 8a 80 00 00 8a 99")  # gentle forward
+
+
+def test_stop_packet_is_the_lecturers_stop_packet():
+    assert build_packet(50, 0) == LECTURER_STOP
+
+
+def test_full_speed_straight_is_the_lecturers_forward_packet():
+    assert build_packet(50, 100) == LECTURER_FORWARD
+
+
+def test_checksum_is_xor_of_steering_throttle_and_byte_11():
+    p = build_packet(0, 100)
+    assert p[9] == 0x40 and p[10] == THROTTLE_MAX
+    assert p[14] == p[9] ^ p[10] ^ p[11]
+
+
+def test_wheel_maps_0_50_100_to_full_left_straight_full_right():
+    assert (wheel_to_byte(0), wheel_to_byte(50), wheel_to_byte(100)) == (0x40, 0x80, 0xC0)
+
+
+def test_speed_is_linear_from_stop_to_throttle_max():
+    assert speed_to_byte(0) == 0x80 and speed_to_byte(100) == THROTTLE_MAX
+    assert 0x80 < speed_to_byte(50) < THROTTLE_MAX
+
+
+@pytest.fixture
+def receiver():
+    """A local UDP socket that plays the car."""
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.bind(("127.0.0.1", 0))  # port 0: the OS picks a free port
+    rx.settimeout(1.0)
+    yield rx
+    rx.close()
+
+
+def received(rx):
+    """All packets waiting on the receiver."""
+    packets = []
+    rx.settimeout(0.2)
+    try:
+        while True:
+            packets.append(rx.recv(64))
+    except socket.timeout:
+        return packets
+
+
+FRAME = Frame(image=np.zeros((4, 4, 3), np.uint8), index=0, timestamp=0.0)
+
+
+def test_sink_sends_one_packet_per_command(receiver):
+    sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0)
+    sink.send(Command(50, 100), FRAME)
+    sink.send(Command(0, 0), FRAME)
+    assert received(receiver) == [LECTURER_FORWARD, build_packet(0, 0)]
+    sink.close()
+
+
+def test_sink_close_sends_stop_several_times_then_nothing(receiver):
+    sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0)
+    sink.close()
+    assert received(receiver) == [LECTURER_STOP] * STOP_REPEATS
+    sink.close()  # a second close is safe and sends nothing
+    sink.send(Command(50, 100), FRAME)  # after close, commands are ignored
+    assert received(receiver) == []
+
+
+class FakeCapture:
+    """Stands in for cv2.VideoCapture: n frames, `delay` s each, then end of stream (or blocks if `hang`)."""
+
+    def __init__(self, n, delay=0.0, hang=False):
+        self.n, self.delay, self.hang, self.i = n, delay, hang, 0
+        self.released = threading.Event()
+
+    def read(self):
+        if self.i >= self.n:
+            if self.hang:
+                self.released.wait(5)  # like a stream that stops sending
+            return False, None
+        time.sleep(self.delay)
+        self.i += 1
+        return True, np.full((4, 4, 3), self.i, np.uint8)
+
+    def release(self):
+        self.released.set()
+
+
+def drain(source):
+    frames = []
+    while (f := source.latest()) is not None:
+        frames.append(f)
+    return frames
+
+
+def test_source_gives_every_frame_when_the_pilot_keeps_up():
+    source = CarFrameSource(capture=FakeCapture(5, delay=0.02), timeout_s=1.0)
+    frames = drain(source)
+    source.close()
+    assert [f.index for f in frames] == [0, 1, 2, 3, 4]
+    assert all(f.skipped_timestamps == () for f in frames)
+    assert all(b.timestamp > a.timestamp for a, b in zip(frames, frames[1:]))
+
+
+def test_source_drops_old_frames_and_counts_them_as_skipped():
+    # The camera is faster than the pilot: only the newest frame is given (D7); the others are counted (D4).
+    source = CarFrameSource(capture=FakeCapture(20, delay=0.005), timeout_s=1.0)
+    frames = []
+    while (f := source.latest()) is not None:
+        frames.append(f)
+        time.sleep(0.03)  # a slow pilot
+    source.close()
+    assert len(frames) < 20
+    for a, b in zip(frames, frames[1:]):
+        assert len(b.skipped_timestamps) == b.index - a.index - 1  # one timestamp per skipped frame
+    assert frames[-1].index == 19  # the newest frame at the end of the stream is not lost
+    total = len(frames) + sum(len(f.skipped_timestamps) for f in frames)
+    assert total == frames[-1].index + 1  # every original frame is either given or counted
+
+
+def test_source_returns_none_when_the_stream_hangs():
+    capture = FakeCapture(1, hang=True)
+    source = CarFrameSource(capture=capture, timeout_s=0.2)
+    assert source.latest().index == 0
+    start = time.monotonic()
+    assert source.latest() is None  # no new frame within timeout_s: the race ends, the sinks send STOP
+    assert time.monotonic() - start < 1.0
+    source.close()
+    assert capture.released.is_set()
+
+
+def test_paced_source_reads_a_file_in_real_time_like_a_camera():
+    # A video file is read much faster than a camera sends; pace_fps makes it real time (dry run without the car).
+    source = CarFrameSource(capture=FakeCapture(6), timeout_s=1.0, pace_fps=50)
+    start = time.monotonic()
+    frames = drain(source)
+    source.close()
+    assert time.monotonic() - start >= 5 / 50  # 6 frames at 50 fps take at least 0.1 s
+    assert [f.index for f in frames] == [0, 1, 2, 3, 4, 5]  # a fast pilot keeps up: nothing skipped
+
+
+def test_source_that_cannot_open_raises():
+    with pytest.raises(ConnectionError):
+        CarFrameSource(url="no_such_video.mp4", timeout_s=0.2)
+
+
+def test_stop_constant_matches_the_contract():
+    assert build_packet(STOP.wheel, STOP.speed) == LECTURER_STOP
