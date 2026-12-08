@@ -10,7 +10,7 @@ and both would need a larger adapter than writing the renderer ourselves.
 ## How it works
 - Camera: flat floor, pinhole plus barrel distortion, from `SimParams` (height, pitch, field of view, K1).
 - Car: kinematic bicycle model plus a command delay queue.
-- Track: mat image (`assets/mat.jpg`, 10 px/cm), road mask, 16 route checkpoints, start strip.
+- Track: mat image (`assets/mat.jpg`, 10 px/cm), road mask, 15 route checkpoints along the dashed line (16 in a wrong order until 2026-12-08), start strip.
 - Lap: all checkpoints in order, then back into the start strip. The short loop does not count.
 - `drive(sim, pilot)` runs the loop and returns a score (distance, off-road time, checkpoints, full lap).
 

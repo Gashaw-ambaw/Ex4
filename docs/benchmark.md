@@ -24,10 +24,11 @@ has been off the road for 0.75 s in a row (`stop_off_road_s`, code default, ESTI
 | Clean lap | `full_lap`, `lap_time_s` < 60, `departures` = 0 | yes | NFR-03 / TC-18 |
 | Departures | `departures` (in `RunScore`; +1 each time the car goes from road to off-road) | lower | FR-15 / TC-15 |
 | Time off the road | `offroad_s` | lower (the car comes back faster) | FR-15 / TC-15 |
-| Progress | `checkpoints_passed` of 16 (MEASURED: `src/world/sim/assets/route_checkpoints.csv`) | higher | FR-15 / TC-15 |
+| Progress | `checkpoints_passed` of `checkpoints_total` = 15 (MEASURED: `src/world/sim/assets/route_checkpoints.csv`) | higher | FR-15 / TC-15 |
 
-A lap = all 16 checkpoints in order, then back into the start strip. The direction and this lap
-definition are not confirmed by the lecturer.
+A lap = all 15 checkpoints in order along the dashed line, then back into the start strip. Until 2026-12-08 there
+were 16 checkpoints in a wrong order (see Run notes), so the older rows below count "of 16". The direction and this
+lap definition are not confirmed by the lecturer.
 
 ### Ranking a parameter set (over the fixed seeds)
 1. Number of clean laps. Higher wins. Equal: next rule.
@@ -74,6 +75,10 @@ A code change is accepted only if its simulator ranking is not worse than the la
 | LanePilot, max speed 10%, wheelbase 4.5 cm | 0 / 5 | 1 | 0.75 | 2 | - |
 | LanePilot, max speed 15%, wheelbase 4.5 cm | 0 / 5 | 1 | 0.75 | 2 | - |
 | LanePilot, max speed 25%, wheelbase 4.5 cm | 0 / 5 | 1 | 0.75 | 2 | - |
+| A's controller fix (1592c9a), 15%, new checkpoint order | 3 / 5 | 0 | - | 15 | - |
+| A's controller fix (1592c9a), 20%, new checkpoint order | 4 / 5 | 0 | - | 15 | - |
+| A's controller fix (1592c9a), 25%, new checkpoint order | 1 / 5 | 1 | - | 9 | - |
+| A's controller fix (1592c9a), 30%, new checkpoint order | 1 / 5 | 2 | - | 9 | - |
 
 ### Run notes (what, how, result)
 **2026-12-06, first run (MEASURED, B).** Command: `python -m src.world.sim.bench` (seeds 1..5, `SimParams` defaults,
@@ -89,6 +94,17 @@ after 60 s or when the car is off the road for 0.75 s.
 4.5 cm (ESTIMATE from the product photo, agreed with A). Same result as the first run: every run leaves the road at the
 first right corner (2 of 16 checkpoints). A few runs had 2-4 departures (the car came back to the road for a moment).
 Meaning: the wheelbase is not the cause; the controller fix (A) is the next step.
+
+**2026-12-08, checkpoint order + A's controller fix (MEASURED, B).** Code: main at 1592c9a (A's ground-plane Pure
+Pursuit and kerb rejection), wheelbase 4.5 cm, seeds 1..5, 60 s per run. The checkpoints were in the order of an old
+run that cut the middle S (after checkpoint 6 it jumped to the start, then drove the left side twice), so any line
+follower stopped at 6-11 of 16 even on a good lap. A temporary script ran the new order (dashed line: right side,
+middle S, left side; 15 points) before the file was changed; `offroad_s` was not printed ("-" in Results).
+- Every full lap counted 15/15, so the new order is right. Same clean laps as A's own numbers (3/4/1/1 of 5).
+- Lap time (clean laps): about 58 s at 15%, 44 s at 20%, 42 s at 25%, 39 s at 30%. 15% is just under 60 s.
+- Failures: bottom of the right U (6/15), middle S (7/15), left U (9-10/15).
+- After this run A pushed e672bc1 (dashes chained on the floor plane; A reports 60/60 clean laps, seeds 1..10, 15-40%).
+  Not measured by B yet: the next bench run.
 
 ## Open
 - B.1 is closed ([D38](decisions.md)). Left to do: measure the car centre on the car (P3.3).

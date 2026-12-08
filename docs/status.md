@@ -33,8 +33,8 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-07 | B | `run.py sim` + `src/world/sim/demo.py` (test first, +6 tests, 110 passed): records a demo video (camera with A's overlay + map from above). First run (MEASURED): LanePilot 15% leaves the road at the first right corner (209 frames, 2 of 16 checkpoints). Final demo waits for a controller fix |
 | 2026-12-08 | Both | Agreed: WORLD records the original video, `run.py` writes the overlay video (`draw_overlay`), PILOT writes the CSV through a CommandSink in `src/pilot/` (D22). R33/R34 changed to WORLD |
 | 2026-12-08 | B | First corner analysed (temporary scripts, A's code unchanged): wheelbase alone does not fix it; in LanePilot the heading term cancels the offset term on the straight, the turn starts late so the line leaves the image, and the detector then takes the red-white curb as the line. Message with two fix options sent to A |
-
 | 2026-12-08 | B | Simulator wheelbase 6 -> 4.5 cm (agreed with A; bench unchanged: 0/5, 2 of 16 checkpoints). Contract: sinks close before the source. `run.py race --source sim/car` records the original and the overlay video (R33/R34); `src/world/car.py` = lecturer's packet, RTSP and UDP, tested without the car. B.4: A agreed, lecturer still open. 135 tests pass |
+| 2026-12-08 | B | Checked A's fix (1592c9a): same clean laps as A (15/20/25/30 %: 3/4/1/1 of 5). Checkpoints fixed: 15 points along the dashed line (the old order cut the middle S, so no lap could count). A's CSV sink is in `run.py race` (after the car sink, so STOP comes first). 178 tests pass. White-track simulator waits for a picture + sizes of the board |
 
 ## Next
 | Who | What |
