@@ -34,6 +34,8 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-08 | Both | Agreed: WORLD records the original video, `run.py` writes the overlay video (`draw_overlay`), PILOT writes the CSV through a CommandSink in `src/pilot/` (D22). R33/R34 changed to WORLD |
 | 2026-12-08 | B | First corner analysed (temporary scripts, A's code unchanged): wheelbase alone does not fix it; in LanePilot the heading term cancels the offset term on the straight, the turn starts late so the line leaves the image, and the detector then takes the red-white curb as the line. Message with two fix options sent to A |
 
+| 2026-12-08 | B | Simulator wheelbase 6 -> 4.5 cm (agreed with A; bench unchanged: 0/5, 2 of 16 checkpoints). Contract: sinks close before the source. `run.py race --source sim/car` records the original and the overlay video (R33/R34); `src/world/car.py` = lecturer's packet, RTSP and UDP, tested without the car. B.4: A agreed, lecturer still open. 135 tests pass |
+
 ## Next
 | Who | What |
 |---|---|

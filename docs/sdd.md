@@ -21,7 +21,7 @@ flowchart LR
 |---|---|---|---|
 | Recorded-video source | PILOT | src/pilot/video_source.py | exists |
 | Simulator source and sink | WORLD | src/world/sim/simulator.py | exists |
-| Car source (RTSP) and sink (UDP) | WORLD | not yet | planned |
+| Car source (RTSP) and sink (UDP) | WORLD | src/world/car.py (`run.py race --source car`) | partly: tested with a video file and a local UDP receiver, not yet on the car |
 | Pilot (LanePilot) | PILOT | src/pilot/lane_pilot.py | exists |
 | Overlay | PILOT | src/pilot/overlay.py, overlay_video.py | exists |
 | Race CSV log (a sink) | PILOT | per-video CSV in overlay_video.py; race sink not yet | partly |
