@@ -17,7 +17,7 @@ class SimParams:
     img_w: int = 640
     img_h: int = 360
     # Car: ESTIMATE until measured on the real car.
-    wheelbase_cm: float = 6.0
+    wheelbase_cm: float = 4.5  # Wltoys 6405 product photo (3.8-5.0 cm), agreed with A 2026-12-08
     max_steer_deg: float = 30.0
     speed_max_cm_s: float = 60.0
     cmd_delay_ms: int = 100  # D8 bound for camera-to-motor delay

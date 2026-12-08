@@ -18,7 +18,8 @@ and both would need a larger adapter than writing the renderer ourselves.
 | Value | Status |
 |---|---|
 | Camera height 3.3 cm, pitch -0.7 deg, field of view 98.2 deg, K1 0.37 | Fitted on the real K6 video |
-| Max steering 30 deg, wheelbase 6 cm, top speed 60 cm/s, delay 100 ms | ESTIMATE, not measured on the car |
+| Max steering 30 deg, top speed 60 cm/s, delay 100 ms | ESTIMATE, not measured on the car |
+| Wheelbase 4.5 cm (was 6 cm until 2026-12-08) | ESTIMATE from the Wltoys 6405 product photo (3.8-5.0 cm), agreed with A |
 | Max steering 45 deg | ESTIMATE, temporary. Used in the lap runs under "Known gaps", not the `SimParams` default (30 deg) |
 | Blur, exposure, gamma, noise | Tuned by eye to the real frames |
 | Carpet texture, lighting changes | Not simulated |
@@ -40,8 +41,8 @@ All numbers here are MEASURED in the spike runs (private notes, not in git).
   100 ms delay does not leave time to recover.
 - Wheelbase is not the cause (MEASURED 2026-12-07, bench seeds 1..5 at 10/15/25%, 30 deg): with 6, 5, 4.5 and 4 cm
   LanePilot passes 2 of 16 checkpoints (median), except 4 cm at 25% (6 of 16). The car spec gives 7.35 cm length, so a
-  6 cm wheelbase is likely too long (about 4.5 cm from the product photo, ESTIMATE); the change waits until A's
-  controller fix, so both use the same simulator.
+  6 cm wheelbase is likely too long (about 4.5 cm from the product photo, ESTIMATE). Changed to 4.5 cm on 2026-12-08,
+  agreed with A, so A tunes the controller on the same simulator.
 - The lap route and direction are not confirmed by the lecturer.
 - No true centerline ground truth, so detector accuracy is an upper bound.
 

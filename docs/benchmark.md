@@ -11,7 +11,7 @@ Called a *clean lap* below. Faster is better, but the only time target for now i
 
 **Departure:** half of the car is outside the road (lecturer, [D38](decisions.md)). We check it as: the car
 centre crossed the road edge. The simulator uses `Track.on_road(x, y)`: one point against `road_mask.png`.
-That point is the rear axle (the camera is also drawn there), about 3 cm behind the car centre (half the wheelbase,
+That point is the rear axle (the camera is also drawn there), about 2.25 cm behind the car centre (half the 4.5 cm wheelbase,
 ESTIMATE). So a departure is counted a little late, until the centre is measured on the car.
 
 The simulator only measures. Coming back to the road is the controller's job. A run stops when the car
@@ -71,6 +71,9 @@ A code change is accepted only if its simulator ranking is not worse than the la
 | LanePilot, max speed 10% | 0 / 5 | 1 | 0.75 | 2 | - |
 | LanePilot, max speed 15% | 0 / 5 | 1 | 0.75 | 2 | - |
 | LanePilot, max speed 25% | 0 / 5 | 1 | 0.75 | 2 | - |
+| LanePilot, max speed 10%, wheelbase 4.5 cm | 0 / 5 | 1 | 0.75 | 2 | - |
+| LanePilot, max speed 15%, wheelbase 4.5 cm | 0 / 5 | 1 | 0.75 | 2 | - |
+| LanePilot, max speed 25%, wheelbase 4.5 cm | 0 / 5 | 1 | 0.75 | 2 | - |
 
 ### Run notes (what, how, result)
 **2026-12-06, first run (MEASURED, B).** Command: `python -m src.world.sim.bench` (seeds 1..5, `SimParams` defaults,
@@ -81,6 +84,11 @@ after 60 s or when the car is off the road for 0.75 s.
 - Run time: 171 s (10%), 114 s (15%), 83 s (25%) for 5 seeds each, on B's laptop.
 - Meaning: this is the baseline. The cause is not known yet: the controller (PILOT) or the simulator values that are
   still ESTIMATE (max steering angle, camera height). Pure Pursuit in the spike did a lap at 25% (see [status](status.md)).
+
+**2026-12-08, wheelbase 4.5 cm (MEASURED, B).** Same command and seeds; `SimParams.wheelbase_cm` changed from 6 to
+4.5 cm (ESTIMATE from the product photo, agreed with A). Same result as the first run: every run leaves the road at the
+first right corner (2 of 16 checkpoints). A few runs had 2-4 departures (the car came back to the road for a moment).
+Meaning: the wheelbase is not the cause; the controller fix (A) is the next step.
 
 ## Open
 - B.1 is closed ([D38](decisions.md)). Left to do: measure the car centre on the car (P3.3).
