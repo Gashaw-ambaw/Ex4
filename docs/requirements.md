@@ -179,3 +179,4 @@ No form, submission link or shared upload folder is given in the statement.
 - **Q13 — "Full loop".** Where does a lap start/end and how are laps counted in the race (by staff, by the system)?
 - **Q14 — Overlay on real-time input.** For prerequisite (a), is processing a recorded file at its playback speed enough, or is a live RTSP feed expected?
 - **Q15 — Empty Q&A items 2 and 12.** Are more answers expected later?
+- **Q16 — The white track.** The simulator has only the K6 mat. To simulate the second (white) track we need a top-down picture and its sizes (width, length, road width). Who can give them, and is the white track used in the races?
