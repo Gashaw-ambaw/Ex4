@@ -30,9 +30,20 @@ def test_sim_bend_follows_dashes_not_kerb(name: str, row: int, expected_x: int) 
 
 @pytest.mark.parametrize(("name", "row", "expected_x"), SIM_KERB_FRAMES)
 def test_sim_bend_without_colour_test_takes_the_kerb(name: str, row: int, expected_x: int) -> None:
-    """Documents the failure the colour test fixes (if this starts passing, the fixture is too easy)."""
-    est = LaneDetector(LaneDetectorConfig(colour_chroma=0)).detect(load(name))
+    """Documents the failure the colour test fixes (if this starts passing, the fixture is too easy).
+
+    Uses the image-space chaining: chaining on the floor (the default since) avoids these kerbs even
+    without the colour test (see the next test), so both guards are kept.
+    """
+    old = LaneDetectorConfig(colour_chroma=0, ground_chaining=False, min_peak_ratio=0.0, score_max_dashes=0)
+    est = LaneDetector(old).detect(load(name))
     assert not est.found or abs(est.x_at_row(row) - expected_x) > 40
+
+
+@pytest.mark.parametrize(("name", "row", "expected_x"), SIM_KERB_FRAMES)
+def test_sim_bend_floor_chaining_alone_avoids_the_kerb(name: str, row: int, expected_x: int) -> None:
+    est = LaneDetector(LaneDetectorConfig(colour_chroma=0)).detect(load(name))
+    assert est.found and est.x_at_row(row) == pytest.approx(expected_x, abs=12)
 
 
 def _kerb_track(dashes: bool = True) -> np.ndarray:

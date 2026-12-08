@@ -33,12 +33,18 @@ the car picked up by hand, camera shake / motion blur, other parts of the track 
    "coloured" if max(B,G,R) − min(B,G,R) >= 60; a blob whose box + 6 px ring is more than 5 % coloured
    is a kerb block (white block of a red/white kerb, yellow block), not a dash. Dashes and the
    black/white track measure 0 %; the test changes nothing on grey tracks.
-4. Chaining: seeds = dash nearest to the previous line (tracking) + 4 dashes near the bottom
-   centre. From a seed, jump to the next dash ahead (<= 95 px, turn <= 50°, a gap may grow by at most
-   1.6x going away from the car: perspective), and also grow backwards towards the car.
-   Chain score = number of dashes − 8 × (distance between the chain and the bottom / band height):
-   the line near the car matters more than another piece of track further away. The tracked chain is
-   kept unless a fresh chain scores 2 more.
+   **Relative contrast (2026-12-08):** a blob's strongest black-hat/top-hat value must be >= 0.4 × the
+   strongest blob of the frame (faint grey painted chevrons are dropped; relative, so it follows the light).
+4. Chaining **on the floor** (2026-12-08, `ground_chaining`): each dash centre is projected onto the
+   floor with the camera model of D37 (`ground.py`) and dashes further than 80 cm are ignored. Seeds =
+   dash nearest to the previous line (tracking) + the 4 dashes nearest to the car. From a seed, jump to
+   the next dash: 2.5–11 cm away (+0.1 cm per cm of distance), turn <= 60° (first jump without history
+   <= 85° from straight ahead), cost = distance × (1 + 2 (1 − cos turn)); then grow backwards, each dash
+   nearer to the car than the last. Chain score = min(dashes, 4) − 8 × (distance between the chain and the
+   bottom / band height): a long chain far away no longer beats a short one at the car. The tracked chain
+   is kept unless a fresh chain scores 2 more. `ground_chaining=False` gives back the image-space
+   chaining (<= 95 px, turn <= 50°, gap growth <= 1.6x); with `min_peak_ratio=0` and `score_max_dashes=0`
+   it is identical, frame by frame, to the earlier detector (checked on 4.mp4 and 6.mp4).
 5. Fit x(s), y(s) quadratics in arc length (works for steep and almost horizontal lines), extend
    straight down to the bottom row (at most 3 dash gaps), 20 points, blend 50/50 with the previous
    path when it did not jump. `found` needs >= 2 chained dashes; confidence = dashes / 4 (max 1).
@@ -115,6 +121,70 @@ Remaining wrong frames in the simulator (~1 %): chains made only of far blobs ne
 Time: 0.6 ms per real frame (unchanged); ~1.4 ms per 640x360 simulator frame, of which ~0.9 ms is the
 non-integer resize 640 → 424 (INTER_AREA); the colour test itself costs < 0.05 ms.
 
+## Floor chaining: tight corners, the S and the chevrons (K6 mat, D37) — 2026-12-08
+
+Problem: with the Pure Pursuit controller following the TRUE line the car laps cleanly at 15–60 %, so
+the remaining departures came from the detector. Measured by projecting the chained dashes onto the
+mat with the simulator camera and matching them to the true dash positions:
+- **Top of the middle S (50–52, 22–30 cm):** the dashes turn 90° left. In the image the turn is much
+  sharper than 50° (perspective), so the chain stopped after 1–2 dashes; the "nearest dash wins" first
+  jump then linked the near dash to a speck near the horizon, or a long chain on the road seen straight
+  ahead across the kerb won on score. The car went straight on.
+- **Bottom of the right U (88–97, 77–78 cm):** the turning dashes leave the field of view; the chain
+  switched to the bottom straight seen beyond the kerb.
+- With floor chaining alone, a new failure appeared: the grey painted chevrons around x = 100–110 cm
+  break into dash-sized pieces 1–3 cm apart (true dashes: 4.8 ± 0.5 cm), which chained into a fake line.
+
+Fix (all in `LaneDetectorConfig`, pipeline step 3–4 above): chain in floor cm (`ground_chaining`,
+`ground_max_step_cm`, `ground_min_step_cm`, `ground_step_per_cm`, `ground_max_turn_deg`,
+`ground_first_turn_deg`, `ground_max_range_cm`), seeds nearest to the car on the floor, turn cost also
+on the first jump, backward growth must approach the car, relative contrast test (`min_peak_ratio`),
+score cap (`score_max_dashes`). The camera values are those of D37; the controller is unchanged.
+Tried and dropped: a "no zig-zag" limit on the change of turn (60°) blocked the entry into real 90°
+corners (0° then ~60° per dash); the contrast test removes the chevrons anyway.
+
+Closed loop, LanePilot in the simulator (wheelbase 4.5 cm), lap order following the dashed line, clean
+lap = full lap, 0 departures, < 60 s:
+
+| Speed % | Seeds 1–5 before | Seeds 1–5 after | Seeds 6–10 after |
+|---|---|---|---|
+| 15 | 3/5 | **5/5** (57 s) | 5/5 |
+| 20 | 4/5 | **5/5** (43 s) | 5/5 |
+| 25 | 1/5 | **5/5** (41.5 s) | 5/5 |
+| 30 | 1/5 | **5/5** (39 s) | 5/5 |
+| 35 | – | **5/5** (37 s) | 5/5 |
+| 40 | – | **5/5** (34.5 s) | 5/5 |
+
+Official bench (`python -m src.world.sim.bench`, its checkpoint order does not follow the dashed line):
+10 / 15 / 25 %: 0 departures on all 15 runs, checkpoints median 6 / 7 / 7 of 16, no lap (order issue).
+
+Open loop (570 poses along the true line: centre, ±3 cm, ±12°): found 99.6 % → 100 %; chained dashes
+on another branch 1.2 % → 0.2 % of found frames; chains with a non-dash blob (mostly the last, far one)
+16.2 % → 11.2 %. Time per 640x360 simulator frame 1.55 ms mean, 1.73 ms p95 (budget D8: 50 ms).
+
+Lecturer's videos (`python -m src.pilot.overlay_video`): pilot ms 0.67–0.70 mean, max < 1.9.
+
+| Video | Found before → after | Path jumps > 40 px between found frames, before → after |
+|---|---|---|
+| 4.mp4 | 97.7 → 94.7 % | 99 → 74 |
+| 5.mp4 | 97.2 → 96.1 % | 198 → 177 |
+| 6.mp4 | 99.5 → 99.8 % | 92 → 71 |
+| 7.mp4 | 100 → 100 % | 49 → 22 |
+| 8.mp4 | 100 → 100 % | 81 → 40 |
+
+Every frame lost only by the new detector was checked by eye (4: 698–810, 5: 137–148, 775–785, 838–841,
+1073, 1256–1260, 1423): car upside down or held in a hand, fingers in front of the lens, car facing the
+track edge. The old detector reported a "line" there made of 2 blobs at the image edge; "lost" is the
+right answer (prefer lost to a wrong line). On frames where both find a line but disagree, the floor
+chaining fixes two known failures (6:222 far line instead of the near curve, 6:481 bent border) and
+follows the near curve on 6:202, 6:420, 6:565, 7:493; on 6:242–252 and 7:550 it still prefers a long
+straight far line while the near dashes leave the image on the right (the old one kept the near dash).
+
+Remaining known simulator failure: at the bottom of the right U, when the line has left the field of
+view, both detectors report far blobs of another road (nearest chained dash 23–31 cm away; on the
+lecturer's videos it is < 20 cm in 99 % of found frames). It does not cause a departure in the bench
+now; a "chain must start within N cm" rule is the next candidate if it does.
+
 ## Known failures (frame numbers)
 
 - **False positive when the car is handled:** 5:837 (a hand in front of the camera, conf 0.75),
@@ -129,6 +199,13 @@ non-integer resize 640 → 424 (INTER_AREA); the colour test itself costs < 0.05
 - The first frame of a run has no history: the seed heuristic can pick a wrong line on very sharp turns.
 
 ## Tests (`tests/pilot/`)
+
+`test_lane_detector_ground.py` (12 tests): two frozen simulator frames at the top of the S
+(`sim_s_corner_a/b.png`, expected x from the true dashes; image-space chaining takes the other branch),
+a frame with painted chevrons (`sim_chevrons.png`; without the contrast test the chevrons are chained),
+a synthetic 6 cm radius corner drawn on the floor with the camera model, left and right (floor chaining
+>= 7 dashes, image chaining <= 4), config validation. `test_lane_detector_kerbs.py` now also checks
+that the floor chaining alone avoids the kerbs of `sim_kerb_bend_a/b`.
 
 `test_lane_detector_kerbs.py` (9 tests): two frozen simulator frames in a bend with a red/white kerb
 (`sim_kerb_bend_a/b.png`, hand-measured line position; without the colour test the kerb is taken),

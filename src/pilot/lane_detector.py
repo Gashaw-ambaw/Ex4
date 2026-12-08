@@ -10,8 +10,10 @@ Classical OpenCV, no machine learning (KISS):
 3. Connected components: dashes are small compact blobs; the solid borders are long, thin
    components and are rejected by size. A dash lies on grey track: blobs that are coloured or
    have coloured neighbours (red/white or yellow kerbs in bends) are rejected too.
-4. Chain the dashes: start from the dash nearest to the previous line (or to the image centre
-   on the first frame) and repeatedly jump to the next dash ahead, with limited turning.
+4. Chain the dashes: start from the dash nearest to the previous line (or to the car on the
+   first frame) and repeatedly jump to the next dash ahead, with limited turning. The distances
+   and angles are measured ON THE FLOOR (cm, camera model of ``ground.py``), where the dashes are
+   evenly spaced and a 90-degree corner is a 90-degree corner, not in the distorted image.
 5. Fit a smooth curve through the chained dashes (quadratic in arc length, so it works for
    steep and for almost horizontal curves), extend it to the bottom of the image, smooth it
    over time.
@@ -23,10 +25,12 @@ track can be handled by changing the configuration, not the code (R6, D3).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
+
+from src.pilot.ground import CameraModel
 
 Point = tuple[int, int]
 
@@ -63,6 +67,10 @@ class LaneDetectorConfig:
     max_colour_ring: float = 0.05  # a blob whose box + ring is more than this fraction coloured is a kerb block
     #                                (white block of a red/white kerb, yellow block), not a dash. Dashes measure
     #                                0.00 on the real videos and in the simulator; kerb blocks 0.04-0.4.
+    min_peak_ratio: float = 0.4  # a blob's strongest black-hat / top-hat value must be at least this fraction of
+    #                              the strongest blob of the frame (0 = off). Relative, so it follows the lighting.
+    #                              Dashes are painted with full contrast; faint grey marks (painted chevrons:
+    #                              ~0.35 of a nearby dash in the simulator) and far blurry specks are dropped.
 
     # --- chaining the dashes ---
     seed_max_distance: int = 70  # px; first dash must be this close to the previous line (if any)
@@ -71,12 +79,32 @@ class LaneDetectorConfig:
     switch_margin: float = 2.0  # ...unless a fresh chain scores this much better (see far_penalty)
     far_penalty: float = 8.0  # chain score = dashes - far_penalty * (gap between chain and car / ROI height):
     #                           the line near the car matters, not another piece of track further away
+    score_max_dashes: int = 4  # dashes counted in the score at most (0 = no cap). With a cap, a long chain far
+    #                            away (another road seen across a kerb) no longer outweighs a short one at the car
     max_step: int = 95  # px; maximum distance between two consecutive dashes
     max_step_growth: float = 1.6  # a gap may be at most this times the previous gap (perspective: far
     #                               dashes are closer together, so long jumps far away are wrong)
     min_step_limit: int = 20  # px; ...but a gap of this size is always allowed
     max_turn_deg: float = 50.0  # maximum change of direction between two consecutive jumps
     first_turn_deg: float = 80.0  # allowed angle from "straight up" for the first jump (no history)
+    # Chaining on the floor (default): the steps and turns above are measured in the IMAGE, where perspective
+    # squeezes a 90-degree corner into a much sharper bend and makes far junk look close. With ground_chaining
+    # each dash centre is first projected onto the floor (camera model of D37, ground.py) and the next-dash
+    # rules below use cm and real angles; dashes are evenly spaced there (4.8 cm on the K6 mat, ~3.6 cm on the
+    # lecturer's videos), whatever their distance to the car. The seed choice and the chain score stay in pixels.
+    ground_chaining: bool = True
+    camera: CameraModel = field(default_factory=CameraModel)  # height, pitch, field of view, lens (D37)
+    ground_max_range_cm: float = 80.0  # dashes further than this (or above the horizon) are ignored: a few
+    #                                    pixels there cover many cm, and far blobs are mostly junk (signs, kerbs)
+    ground_max_step_cm: float = 11.0  # max floor distance between two chained dashes (one dash may be missed)
+    ground_min_step_cm: float = 2.5  # blobs closer than this to the current dash are skipped: real dashes are
+    #                                  never that close (4.8 cm apart on the K6 mat), but the pieces of painted
+    #                                  arrows / chevrons are (1-3 cm) and would otherwise make a long fake chain
+    ground_step_per_cm: float = 0.1  # ...plus this much per cm of distance from the car (the floor model is
+    #                                  less exact far away: a 0.5-degree pitch error stretches 40 cm by ~10 %)
+    ground_max_turn_deg: float = 60.0  # max change of direction between two consecutive steps on the floor
+    #                                    (the 90-degree corners of the K6 mat turn up to ~58 degrees per dash)
+    ground_first_turn_deg: float = 85.0  # allowed angle from "straight ahead" for the first step (no history)
     min_dashes: int = 2  # fewer chained dashes than this -> line not found
     full_confidence_dashes: int = 4  # this many chained dashes (or more) -> confidence 1.0
 
@@ -100,6 +128,10 @@ class LaneDetectorConfig:
             raise ValueError("need 0 <= roi_top < roi_bottom <= 1")
         if self.work_width < 64 or self.line_kernel < 3:
             raise ValueError("work_width must be >= 64 and line_kernel >= 3")
+        if not 0 <= self.ground_min_step_cm < self.ground_max_step_cm or self.ground_max_range_cm <= 0:
+            raise ValueError("need 0 <= ground_min_step_cm < ground_max_step_cm and ground_max_range_cm > 0")
+        if not 0.0 <= self.min_peak_ratio < 1.0 or self.score_max_dashes < 0:
+            raise ValueError("need 0 <= min_peak_ratio < 1 and score_max_dashes >= 0")
 
 
 @dataclass(frozen=True)
@@ -126,8 +158,11 @@ class LaneEstimate:
 
 @dataclass
 class _Blob:
-    x: float
+    x: float  # centre in the working image (px)
     y: float
+    peak: float = 0.0  # strongest line response inside the blob (contrast)
+    gx: float = 0.0  # same point on the floor (cm ahead of the camera, cm to the right); used by ground chaining
+    gy: float = 0.0
 
 
 class LaneDetector:
@@ -142,6 +177,7 @@ class LaneDetector:
         self._jump: np.ndarray | None = None  # candidate path after a jump, waiting for confirmation
         self._jump_frames = 0  # frames in a row the candidate was seen
         self._roi_top_px = 0
+        self._size = (self.config.work_width, 1)  # working image size (for the floor projection)
         self._auto_polarity: str | None = None  # polarity chosen in "auto" mode (kept between frames)
         self._other_votes = 0  # frames in a row voting for the other polarity
         self.last_mask: np.ndarray | None = None  # line mask of the last frame (debug only)
@@ -171,11 +207,13 @@ class LaneDetector:
         roi = gray[y0:y1]
 
         polarity = self._polarity(roi)
-        mask = self._line_mask(roi, polarity)
+        mask, response = self._line_mask(roi, polarity, with_response=True)
         self.last_mask = mask
         track = self._track_mask(roi, polarity)
         colour = self._colour_mask(small[y0:y1]) if small.ndim == 3 else None
-        blobs = self._dash_blobs(mask, y0, track, colour)
+        blobs = self._dash_blobs(mask, y0, track, colour, response)
+        if cfg.ground_chaining:
+            blobs = self._on_ground(blobs, gray.shape[1], h)
 
         chain = self._chain(blobs, bottom=y1 - 1)
         if len(chain) < cfg.min_dashes:
@@ -219,12 +257,14 @@ class LaneDetector:
         _, light = cv2.threshold(band, 0, 1, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         return "dark_on_light" if float(light.mean()) >= 0.5 else "light_on_dark"
 
-    def _line_mask(self, roi: np.ndarray, polarity: str) -> np.ndarray:
+    def _line_mask(self, roi: np.ndarray, polarity: str, with_response: bool = False):
+        """Mask of thin line pixels (and, with ``with_response``, the black-hat / top-hat image itself)."""
         op = cv2.MORPH_BLACKHAT if polarity == "dark_on_light" else cv2.MORPH_TOPHAT
         response = cv2.morphologyEx(roi, op, self._kernel)
         otsu, _ = cv2.threshold(response, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         level = max(float(otsu), float(self.config.min_contrast))
-        return (response > level).astype(np.uint8) * 255
+        mask = (response > level).astype(np.uint8) * 255
+        return (mask, response) if with_response else mask
 
     @staticmethod
     def _track_mask(roi: np.ndarray, polarity: str) -> np.ndarray:
@@ -267,9 +307,10 @@ class LaneDetector:
         y_offset: int,
         track: np.ndarray | None = None,
         colour: np.ndarray | None = None,
+        response: np.ndarray | None = None,
     ) -> list[_Blob]:
         cfg = self.config
-        n, _, stats, centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        n, labels, stats, centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
         integral = cv2.integral(track) if track is not None else None
         colour_integral = cv2.integral(colour) if colour is not None else None
         m = cfg.track_margin
@@ -297,8 +338,33 @@ class LaneDetector:
                 if frac is not None and frac > cfg.max_colour_ring:
                     continue
             cx, cy = centroids[i]
-            blobs.append(_Blob(float(cx), float(cy) + y_offset))
+            peak = 0.0
+            if response is not None and cfg.min_peak_ratio > 0:
+                left = box[0]
+                crop = labels[top : top + h, left : left + w] == i
+                peak = float(response[top : top + h, left : left + w][crop].max())
+            blobs.append(_Blob(float(cx), float(cy) + y_offset, peak))
+        if response is not None and cfg.min_peak_ratio > 0 and blobs:
+            # Relative contrast test: faint marks next to full-contrast dashes are not dashes.
+            floor = cfg.min_peak_ratio * max(b.peak for b in blobs)
+            blobs = [b for b in blobs if b.peak >= floor]
         return blobs
+
+    def _on_ground(self, blobs: list[_Blob], width: int, height: int) -> list[_Blob]:
+        """Floor position (cm) of each dash; dashes above the horizon or too far away are dropped."""
+        cfg = self.config
+        self._size = (width, height)
+        kept = []
+        for b in blobs:
+            g = cfg.camera.to_ground(b.x, b.y, width, height)
+            if g is not None and g[0] <= cfg.ground_max_range_cm:
+                b.gx, b.gy = g
+                kept.append(b)
+        return kept
+
+    def _pos(self, b: _Blob) -> tuple[float, float]:
+        """Coordinates used for chaining: floor cm (ground_chaining) or image px."""
+        return (b.gx, b.gy) if self.config.ground_chaining else (b.x, b.y)
 
     def _chain(self, blobs: list[_Blob], bottom: int) -> list[_Blob]:
         """Try a few seed dashes, follow the dashes forward from each, keep the best chain."""
@@ -321,11 +387,17 @@ class LaneDetector:
             if len(chain) < cfg.min_dashes:
                 return -math.inf
             lowest = max(b.y for b in chain)
-            return len(chain) - cfg.far_penalty * (bottom - lowest) / roi_height
+            n = min(len(chain), cfg.score_max_dashes) if cfg.score_max_dashes > 0 else len(chain)
+            return n - cfg.far_penalty * (bottom - lowest) / roi_height
 
-        # Fresh start: seeds close to the bottom centre of the image; keep the best-scoring chain.
+        # Fresh start: seeds close to the car (on the floor, or near the bottom centre of the image); keep the
+        # best-scoring chain.
         cx = cfg.work_width / 2
-        seeds = sorted(blobs, key=lambda b: abs(b.x - cx) + 0.5 * (bottom - b.y))[: cfg.fresh_seeds]
+        if cfg.ground_chaining:
+            near = sorted(blobs, key=lambda b: math.hypot(b.gx, b.gy))
+        else:
+            near = sorted(blobs, key=lambda b: abs(b.x - cx) + 0.5 * (bottom - b.y))
+        seeds = near[: cfg.fresh_seeds]
         fresh: list[_Blob] = []
         for seed in seeds:
             chain = self._grow_both_ways(seed, blobs)
@@ -343,11 +415,12 @@ class LaneDetector:
         """Grow forward (up the image) from the seed, then backward towards the car; bottom first."""
         forward = self._grow(seed, blobs, None)
         if len(forward) >= 2:
-            dx, dy = forward[0].x - forward[1].x, forward[0].y - forward[1].y
-            norm = math.hypot(dx, dy)
+            (ax, ay), (bx, by) = self._pos(forward[0]), self._pos(forward[1])
+            dx, dy = ax - bx, ay - by
+            norm = math.hypot(dx, dy) or 1.0
             back_dir = (dx / norm, dy / norm)
         else:
-            back_dir = (0.0, 1.0)
+            back_dir = (-1.0, 0.0) if self.config.ground_chaining else (0.0, 1.0)  # towards the car
         taken = {id(b) for b in forward[1:]}
         backward = self._grow(seed, [b for b in blobs if id(b) not in taken], None, back_dir, False)
         return backward[:0:-1] + forward
@@ -366,54 +439,73 @@ class LaneDetector:
         much; going backward (towards the car) only ``max_step`` applies.
         """
         cfg = self.config
+        ground = cfg.ground_chaining
         chain = [seed]
         used = {id(seed)}
         if direction is None:
             direction = self._initial_direction(seed, prev)
-        max_turn = cfg.first_turn_deg if prev is None else cfg.max_turn_deg
+        if ground:
+            first_turn, turn_limit = cfg.ground_first_turn_deg, cfg.ground_max_turn_deg
+        else:
+            first_turn, turn_limit = cfg.first_turn_deg, cfg.max_turn_deg
+        # First jump without history: wider limit. Growing backwards (direction given) in floor mode: the
+        # direction is already known from the forward chain, so the normal limit applies.
+        max_turn = turn_limit if prev is not None or (ground and not forward) else first_turn
         step_limit = float(cfg.max_step)
         while True:
             cur = chain[-1]
+            cx, cy = self._pos(cur)
+            if ground:  # floor model less exact far away: allow a little more there
+                step_limit = cfg.ground_max_step_cm + cfg.ground_step_per_cm * max(0.0, cur.gx)
             best, best_cost = None, math.inf
             for b in blobs:
                 if id(b) in used:
                     continue
-                vx, vy = b.x - cur.x, b.y - cur.y
+                bx, by = self._pos(b)
+                if ground and not forward and bx >= cx:
+                    continue  # growing back towards the car: each dash must be nearer than the last one
+                vx, vy = bx - cx, by - cy
                 dist = math.hypot(vx, vy)
-                if dist == 0 or dist > step_limit:
+                if dist == 0 or dist > step_limit or (ground and dist < cfg.ground_min_step_cm):
                     continue
                 cos = (vx * direction[0] + vy * direction[1]) / dist
                 if cos < math.cos(math.radians(max_turn)):
                     continue
-                # Prefer straight continuation; on the very first jump (no direction known yet) the
-                # nearest dash wins.
-                bend = 0.0 if len(chain) == 1 and prev is None else 2.0 * (1.0 - cos)
+                # Prefer straight continuation; on the very first jump in the image (no direction known yet)
+                # the nearest dash wins. On the floor "straight ahead" is meaningful even for the first jump.
+                bend = 0.0 if len(chain) == 1 and prev is None and not ground else 2.0 * (1.0 - cos)
                 cost = dist * (1.0 + bend)
                 if cost < best_cost:
                     best, best_cost = b, cost
             if best is None:
                 break
-            dist = math.hypot(best.x - cur.x, best.y - cur.y)
-            direction = ((best.x - cur.x) / dist, (best.y - cur.y) / dist)
+            bx, by = self._pos(best)
+            dist = math.hypot(bx - cx, by - cy)
+            direction = ((bx - cx) / dist, (by - cy) / dist)
             chain.append(best)
             used.add(id(best))
-            max_turn = cfg.max_turn_deg
-            if forward:
+            max_turn = turn_limit
+            if forward and not ground:  # image only: far gaps shrink with perspective
                 step_limit = min(float(cfg.max_step), max(float(cfg.min_step_limit), cfg.max_step_growth * dist))
         return chain
 
-    @staticmethod
-    def _initial_direction(seed: _Blob, prev: np.ndarray | None) -> tuple[float, float]:
-        """Direction to look for the next dash: along the previous path, else straight up."""
+    def _initial_direction(self, seed: _Blob, prev: np.ndarray | None) -> tuple[float, float]:
+        """Direction to look for the next dash: along the previous path, else straight ahead (up the image)."""
+        ground = self.config.ground_chaining
         if prev is not None and len(prev) >= 2:
             i = int(np.argmin(np.hypot(prev[:, 0] - seed.x, prev[:, 1] - seed.y)))
             j = min(i + 1, len(prev) - 1)
             i = j - 1
-            dx, dy = prev[j] - prev[i]
-            norm = math.hypot(dx, dy)
-            if norm > 0:
-                return (dx / norm, dy / norm)
-        return (0.0, -1.0)
+            a, b = prev[i], prev[j]
+            if ground:
+                cam, (w, h) = self.config.camera, self._size
+                a, b = cam.to_ground(a[0], a[1], w, h), cam.to_ground(b[0], b[1], w, h)
+            if a is not None and b is not None:
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                norm = math.hypot(dx, dy)
+                if norm > 0:
+                    return (dx / norm, dy / norm)
+        return (1.0, 0.0) if ground else (0.0, -1.0)
 
     def _fit_path(self, chain: list[_Blob], bottom: int, width: int) -> np.ndarray:
         """Smooth curve through the dashes, resampled to ``path_points`` points (bottom first)."""
