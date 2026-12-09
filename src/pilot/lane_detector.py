@@ -47,9 +47,20 @@ class LaneDetectorConfig:
     # --- line extraction ---
     polarity: str = "auto"  # "auto" | "dark_on_light" (white track, black lines) | "light_on_dark"
     auto_band: float = 0.4  # auto: the lowest part of the ROI (this fraction) is mostly track surface
+    ratio_polarity: bool = True  # auto: vote with brightness ratios (see _polarity_vote) instead of Otsu classes,
+    #                               which split a glossy white sheet with a glare spot the wrong way
+    polarity_min_factor: float = 2.4  # ratio_polarity: no vote unless the darkest or the lightest 1 % differs from
+    #                                   the median by at least this factor (glare alone: <= 2.2 on our sheet)
     auto_switch_frames: int = 15  # auto: frames in a row voting for the other polarity before switching
     line_kernel: int = 25  # black-hat / top-hat kernel side (px); must be wider than the widest dash
     min_contrast: int = 25  # minimum black-hat response (0-255) to count as a line pixel
+    track_brightness: float = 0.6  # with min_dark_ratio: "track" around a dash = not a line pixel and a local
+    #                                background at least this fraction of the track brightness (see track_percentile)
+    track_percentile: float = 75.0  # track brightness = this percentile of the local background in the region
+    #                                 (saturated glare left out): the light part of the image is the track
+    min_dark_ratio: float = 0.35  # > 0: a line pixel must also be this much darker than its surroundings, as a
+    #                              fraction of the local background brightness (black-hat / closing). Relative, so a
+    #                              glare spot or a shadow does not change it. 0 = old global Otsu threshold.
 
     # --- dash selection ---
     dash_min_area: int = 5  # px; smaller blobs are noise
@@ -67,6 +78,12 @@ class LaneDetectorConfig:
     max_colour_ring: float = 0.05  # a blob whose box + ring is more than this fraction coloured is a kerb block
     #                                (white block of a red/white kerb, yellow block), not a dash. Dashes measure
     #                                0.00 on the real videos and in the simulator; kerb blocks 0.04-0.4.
+    dash_max_length_cm: float = 10.0  # > 0: a blob longer than this ON THE FLOOR (camera model) is not a dash
+    #                                  (pieces of a solid border, shadows). 0 = off
+    dash_max_width_cm: float = 3.0  # > 0: a blob wider than this on the floor is not a dash (a strip of sheet
+    #                                 between two glare streaks, a shoe, a rug). 0 = off
+    max_core_brightness: float = 0.8  # with track_brightness: the darkest pixel of a dash must be darker than this
+    #                                   fraction of the typical track brightness (0 = off)
     min_peak_ratio: float = 0.4  # a blob's strongest black-hat / top-hat value must be at least this fraction of
     #                              the strongest blob of the frame (0 = off). Relative, so it follows the lighting.
     #                              Dashes are painted with full contrast; faint grey marks (painted chevrons:
@@ -97,6 +114,8 @@ class LaneDetectorConfig:
     ground_max_range_cm: float = 80.0  # dashes further than this (or above the horizon) are ignored: a few
     #                                    pixels there cover many cm, and far blobs are mostly junk (signs, kerbs)
     ground_max_step_cm: float = 11.0  # max floor distance between two chained dashes (one dash may be missed)
+    ground_max_start_cm: float = 25.0  # > 0: a chain whose nearest dash is further than this from the camera is
+    #                                   rejected (far pieces of borders, objects beyond the sheet). 0 = off
     ground_min_step_cm: float = 2.5  # blobs closer than this to the current dash are skipped: real dashes are
     #                                  never that close (4.8 cm apart on the K6 mat), but the pieces of painted
     #                                  arrows / chevrons are (1-3 cm) and would otherwise make a long fake chain
@@ -104,7 +123,12 @@ class LaneDetectorConfig:
     #                                  less exact far away: a 0.5-degree pitch error stretches 40 cm by ~10 %)
     ground_max_turn_deg: float = 60.0  # max change of direction between two consecutive steps on the floor
     #                                    (the 90-degree corners of the K6 mat turn up to ~58 degrees per dash)
+    ground_step_ratio: float = 2.5  # a chain's first or last step longer than this times its typical (median)
+    #                                 step is cut off: dashes are evenly spaced, one missing dash doubles a step.
+    #                                 0 = off
     ground_first_turn_deg: float = 85.0  # allowed angle from "straight ahead" for the first step (no history)
+    max_gap_darkness: float = 0.2  # > 0: two blobs are not chained if every point of the gap between them is at
+    #                                least this dark (fraction of the background): pieces of one broken solid line
     min_dashes: int = 2  # fewer chained dashes than this -> line not found
     full_confidence_dashes: int = 4  # this many chained dashes (or more) -> confidence 1.0
 
@@ -132,6 +156,12 @@ class LaneDetectorConfig:
             raise ValueError("need 0 <= ground_min_step_cm < ground_max_step_cm and ground_max_range_cm > 0")
         if not 0.0 <= self.min_peak_ratio < 1.0 or self.score_max_dashes < 0:
             raise ValueError("need 0 <= min_peak_ratio < 1 and score_max_dashes >= 0")
+        if not (0.0 <= self.min_dark_ratio < 1.0 and 0.0 <= self.track_brightness <= 1.0
+                and 0.0 <= self.max_core_brightness <= 1.0 and 0.0 <= self.max_gap_darkness <= 1.0):
+            raise ValueError("need 0 <= min_dark_ratio < 1 and track_brightness, max_core_brightness, "
+                             "max_gap_darkness in [0, 1]")
+        if min(self.dash_max_length_cm, self.dash_max_width_cm, self.ground_max_start_cm) < 0:
+            raise ValueError("dash_max_length_cm, dash_max_width_cm and ground_max_start_cm must be >= 0")
 
 
 @dataclass(frozen=True)
@@ -165,6 +195,20 @@ class _Blob:
     gy: float = 0.0
 
 
+def _to_ground_many(cam: CameraModel, u: np.ndarray, v: np.ndarray, width: int, height: int) -> np.ndarray | None:
+    """Same as ``CameraModel.to_ground`` for many pixels at once; None if any pixel sees no floor."""
+    fx = (width / 2.0) / math.tan(math.radians(cam.fov_deg) / 2.0)
+    xd, yd = (u - width / 2.0) / fx, (v - height / 2.0) / fx
+    k = 1.0 + cam.k1 * (xd * xd + yd * yd)
+    xn, yn = xd * k, yd * k
+    pitch = math.radians(cam.pitch_deg)
+    down = math.sin(pitch) + yn * math.cos(pitch)
+    if np.any(down <= 1e-6):
+        return None
+    t = cam.height_cm / down
+    return np.stack([t * (math.cos(pitch) - yn * math.sin(pitch)), t * xn], axis=1)
+
+
 class LaneDetector:
     """Stateful dashed-line detector: call :meth:`detect` once per frame, :meth:`reset` between runs."""
 
@@ -180,7 +224,12 @@ class LaneDetector:
         self._size = (self.config.work_width, 1)  # working image size (for the floor projection)
         self._auto_polarity: str | None = None  # polarity chosen in "auto" mode (kept between frames)
         self._other_votes = 0  # frames in a row voting for the other polarity
+        self._background: np.ndarray | None = None  # local background brightness (closing) of the last frame
+        self._response: np.ndarray | None = None  # black-hat response of the last frame (same size)
+        self._roi: np.ndarray | None = None  # region of interest of the last frame ("lines are dark" version)
+        self._track_level = 0.0  # typical track brightness of the last frame (see _track_mask)
         self.last_mask: np.ndarray | None = None  # line mask of the last frame (debug only)
+        self.debug: list | None = None  # set to [] to collect (x, y, reason) for every blob (debug only)
         self.reset()
 
     def reset(self) -> None:
@@ -199,7 +248,7 @@ class LaneDetector:
         cfg = self.config
         h0, w0 = image.shape[:2]
         scale = cfg.work_width / w0
-        small = cv2.resize(image, (cfg.work_width, max(1, round(h0 * scale))), interpolation=cv2.INTER_AREA)
+        small = self._downscale(image, (cfg.work_width, max(1, round(h0 * scale))))
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
         h = gray.shape[0]
         y0, y1 = int(cfg.roi_top * h), int(cfg.roi_bottom * h)
@@ -207,15 +256,7 @@ class LaneDetector:
         roi = gray[y0:y1]
 
         polarity = self._polarity(roi)
-        mask, response = self._line_mask(roi, polarity, with_response=True)
-        self.last_mask = mask
-        track = self._track_mask(roi, polarity)
-        colour = self._colour_mask(small[y0:y1]) if small.ndim == 3 else None
-        blobs = self._dash_blobs(mask, y0, track, colour, response)
-        if cfg.ground_chaining:
-            blobs = self._on_ground(blobs, gray.shape[1], h)
-
-        chain = self._chain(blobs, bottom=y1 - 1)
+        chain = self._find_chain(small, gray, roi, polarity)
         if len(chain) < cfg.min_dashes:
             return self._lost(polarity)
 
@@ -232,12 +273,39 @@ class LaneDetector:
         confidence = min(1.0, len(chain) / cfg.full_confidence_dashes)
         return LaneEstimate(True, points, confidence, dashes, polarity)
 
+    def _find_chain(self, small: np.ndarray, gray: np.ndarray, roi: np.ndarray, polarity: str) -> list[_Blob]:
+        """Steps 2-4 for one polarity: line mask, dash blobs, chain."""
+        cfg = self.config
+        h = gray.shape[0]
+        y0, y1 = int(cfg.roi_top * h), int(cfg.roi_bottom * h)
+        self._size = (gray.shape[1], h)
+        mask, response = self._line_mask(roi, polarity, with_response=True)
+        self.last_mask = mask
+        track = self._track_mask(roi, polarity, mask)
+        colour = self._colour_mask(small[y0:y1]) if small.ndim == 3 else None
+        blobs = self._dash_blobs(mask, y0, track, colour, response)
+        if cfg.ground_chaining:
+            blobs = self._on_ground(blobs, gray.shape[1], h)
+        return self._chain(blobs, bottom=y1 - 1)
+
     # ------------------------------------------------------------------ steps
+    @staticmethod
+    def _downscale(image: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+        """Resize to the working size. Exact halvings first: they are ~10x faster than one large non-integer
+        INTER_AREA step (1280x720 -> 424: ~0.4 ms instead of ~3.5 ms) and give the same average of pixels."""
+        while image.shape[1] >= 2 * size[0] and image.shape[0] >= 2 * size[1]:
+            image = cv2.resize(image, (image.shape[1] // 2, image.shape[0] // 2), interpolation=cv2.INTER_AREA)
+        if (image.shape[1], image.shape[0]) == size:
+            return image
+        return cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+
     def _polarity(self, roi: np.ndarray) -> str:
         """Polarity to use; in auto mode a single odd frame (car facing the floor) does not flip it."""
         if self.config.polarity != "auto":
             return self.config.polarity
         vote = self._polarity_vote(roi)
+        if vote is None:  # no clear line contrast in front of the car: keep the current polarity
+            return self._auto_polarity or "dark_on_light"
         if self._auto_polarity is None:
             self._auto_polarity = vote
         if vote == self._auto_polarity:
@@ -248,27 +316,63 @@ class LaneDetector:
                 self._auto_polarity, self._other_votes = vote, 0
         return self._auto_polarity
 
-    def _polarity_vote(self, roi: np.ndarray) -> str:
+    def _polarity_vote(self, roi: np.ndarray) -> str | None:
         # Just in front of the car the image is mostly track. Split that band into a dark and a light
         # class (Otsu, relative to the image, no fixed brightness): the larger class is the track.
         band = roi[int(roi.shape[0] * (1.0 - self.config.auto_band)) :]
         if band.size == 0:
             return "dark_on_light"
+        if self.config.ratio_polarity:
+            # Lines differ from the track by a large brightness FACTOR (black ink on white: ~6-50x; white paint on
+            # dark grey: ~8x). A glare spot on a glossy sheet is at most ~2x brighter (255 is the limit), so it does
+            # not flip the vote, unlike a split into two classes. Compare the darkest 1 % and the lightest 1 %
+            # with the typical (median) pixel, which is track.
+            dark_end, mid, light_end = np.percentile(band, (1, 50, 99))
+            darker = (mid + 1.0) / (dark_end + 1.0)
+            lighter = (light_end + 1.0) / (mid + 1.0)
+            if max(darker, lighter) < self.config.polarity_min_factor:
+                return None  # no line in the band (only glare, shadows): no vote
+            return "dark_on_light" if darker >= lighter else "light_on_dark"
         _, light = cv2.threshold(band, 0, 1, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         return "dark_on_light" if float(light.mean()) >= 0.5 else "light_on_dark"
 
     def _line_mask(self, roi: np.ndarray, polarity: str, with_response: bool = False):
         """Mask of thin line pixels (and, with ``with_response``, the black-hat / top-hat image itself)."""
-        op = cv2.MORPH_BLACKHAT if polarity == "dark_on_light" else cv2.MORPH_TOPHAT
-        response = cv2.morphologyEx(roi, op, self._kernel)
-        otsu, _ = cv2.threshold(response, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        level = max(float(otsu), float(self.config.min_contrast))
-        mask = (response > level).astype(np.uint8) * 255
+        cfg = self.config
+        # Work on "lines are dark": invert a dark track (top-hat of the image = black-hat of the inverse).
+        dark = roi if polarity == "dark_on_light" else cv2.bitwise_not(roi)
+        response = cv2.morphologyEx(dark, cv2.MORPH_BLACKHAT, self._kernel)
+        if cfg.min_dark_ratio > 0:
+            # Darker than the local background by a fraction of it: background = closing = dark + response.
+            background = cv2.add(dark, response)
+            self._background = background
+            self._response = response
+            self._roi = dark
+            self._track_level = self._track_brightness_level(background)
+            relative = response.astype(np.float32) >= cfg.min_dark_ratio * background.astype(np.float32)
+            mask = ((response > cfg.min_contrast) & relative).astype(np.uint8) * 255
+        else:
+            otsu, _ = cv2.threshold(response, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            level = max(float(otsu), float(cfg.min_contrast))
+            mask = (response > level).astype(np.uint8) * 255
         return (mask, response) if with_response else mask
 
-    @staticmethod
-    def _track_mask(roi: np.ndarray, polarity: str) -> np.ndarray:
+    def _track_brightness_level(self, background: np.ndarray) -> float:
+        """Typical brightness of the track: a high percentile of the local background (the light part of the
+        region), saturated glare left out."""
+        sample = background[::2, ::2]  # every 4th pixel is plenty for a percentile, and 4x faster
+        sample = sample[sample < 250]  # saturated glare is not the track
+        return float(np.percentile(sample, self.config.track_percentile)) if sample.size else 255.0
+
+    def _track_mask(self, roi: np.ndarray, polarity: str, mask: np.ndarray | None = None) -> np.ndarray:
         """1 where the pixel looks like the track surface (the side opposite to the lines)."""
+        cfg = self.config
+        if cfg.min_dark_ratio > 0 and cfg.track_brightness > 0 and mask is not None:
+            # Track = not a line pixel AND the local background is about as light as the track (the light part of
+            # the region: a high percentile of the background brightness, saturated glare left out). A rug, a mat,
+            # furniture or a dark floor are darker.
+            light = self._background >= cfg.track_brightness * self._track_level
+            return (light & (mask == 0)).astype(np.uint8)
         mode = cv2.THRESH_BINARY if polarity == "dark_on_light" else cv2.THRESH_BINARY_INV
         _, track = cv2.threshold(roi, 0, 1, mode + cv2.THRESH_OTSU)
         return track
@@ -313,35 +417,37 @@ class LaneDetector:
         n, labels, stats, centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
         integral = cv2.integral(track) if track is not None else None
         colour_integral = cv2.integral(colour) if colour is not None else None
-        m = cfg.track_margin
         blobs = []
         for i in range(1, n):
             _, top, w, h, area = stats[i]
-            if not cfg.dash_min_area <= area <= cfg.dash_max_area:
-                continue
-            if w > cfg.dash_max_width or h > cfg.dash_max_height:
-                continue
-            if max(w, h) > cfg.dash_max_aspect * min(w, h):
-                continue
-            if top == 0:  # touches the top of the region: background clutter, not a dash on the track
-                continue
-            box = (int(stats[i][0]), int(top), int(w), int(h))
-            if integral is not None:
-                # A dash lies ON the track: the ring around its box must be mostly track surface.
-                frac = self._ring_fraction(integral, box, m)
-                if frac is not None and frac < cfg.min_track_ring:
-                    continue
-            if colour_integral is not None:
-                # A dash and the track around it are grey/white/black. A kerb block is coloured itself
-                # (yellow) or has coloured neighbours (the red blocks of a red/white kerb).
-                frac = self._ring_fraction(colour_integral, box, cfg.colour_margin, with_inside=True)
-                if frac is not None and frac > cfg.max_colour_ring:
-                    continue
+            why = self._reject_reason(stats[i], integral, colour_integral)
             cx, cy = centroids[i]
+            if self.debug is not None:
+                self.debug.append((float(cx), float(cy) + y_offset, why or "ok"))
+            if why:
+                continue
+            left = int(stats[i][0])
+            crop = labels[top : top + h, left : left + w] == i
+            if cfg.max_core_brightness > 0 and self._roi is not None and self._track_level > 0:
+                # The darkest pixel of a painted dash is clearly darker than the track. A strip of plain sheet
+                # between two glare streaks looks "dark" next to the glare, but it is as light as the track.
+                darkest = float(self._roi[top : top + h, left : left + w][crop].min())
+                if darkest > cfg.max_core_brightness * self._track_level:
+                    self._why("pale")
+                    continue
+            if cfg.dash_max_length_cm > 0 or cfg.dash_max_width_cm > 0:
+                size = self._floor_size(crop, left, top + y_offset)
+                if self.debug is not None and size is not None:
+                    self.debug[-1] = (self.debug[-1][0], self.debug[-1][1], f"{size[0]:.0f}x{size[1]:.1f}")
+                if size is not None and (
+                    (cfg.dash_max_length_cm > 0 and size[0] > cfg.dash_max_length_cm)
+                    or (cfg.dash_max_width_cm > 0 and size[1] > cfg.dash_max_width_cm)
+                ):
+                    if self.debug is not None:
+                        self.debug[-1] = (self.debug[-1][0], self.debug[-1][1], "floor " + self.debug[-1][2])
+                    continue
             peak = 0.0
             if response is not None and cfg.min_peak_ratio > 0:
-                left = box[0]
-                crop = labels[top : top + h, left : left + w] == i
                 peak = float(response[top : top + h, left : left + w][crop].max())
             blobs.append(_Blob(float(cx), float(cy) + y_offset, peak))
         if response is not None and cfg.min_peak_ratio > 0 and blobs:
@@ -349,6 +455,54 @@ class LaneDetector:
             floor = cfg.min_peak_ratio * max(b.peak for b in blobs)
             blobs = [b for b in blobs if b.peak >= floor]
         return blobs
+
+    def _reject_reason(self, stat: np.ndarray, integral: np.ndarray | None, colour_integral: np.ndarray | None) -> str:
+        """Why a connected component is not a dash ("" = it may be a dash)."""
+        cfg = self.config
+        left, top, w, h, area = (int(v) for v in stat)
+        if not cfg.dash_min_area <= area <= cfg.dash_max_area:
+            return "area"
+        if w > cfg.dash_max_width or h > cfg.dash_max_height:
+            return "size"
+        if max(w, h) > cfg.dash_max_aspect * min(w, h):
+            return "thin"
+        if top == 0:  # touches the top of the region: background clutter, not a dash on the track
+            return "top"
+        box = (left, top, w, h)
+        if integral is not None:
+            # A dash lies ON the track: the ring around its box must be mostly track surface.
+            frac = self._ring_fraction(integral, box, cfg.track_margin)
+            if frac is not None and frac < cfg.min_track_ring:
+                return "ring"
+        if colour_integral is not None:
+            # A dash and the track around it are grey/white/black. A kerb block is coloured itself
+            # (yellow) or has coloured neighbours (the red blocks of a red/white kerb).
+            frac = self._ring_fraction(colour_integral, box, cfg.colour_margin, with_inside=True)
+            if frac is not None and frac > cfg.max_colour_ring:
+                return "colour"
+        return ""
+
+    def _why(self, reason: str) -> None:
+        """Debug only: replace the reason of the last recorded blob."""
+        if self.debug:
+            x, y, _ = self.debug[-1]
+            self.debug[-1] = (x, y, reason)
+
+    def _floor_size(self, crop: np.ndarray, left: int, top: int) -> tuple[float, float] | None:
+        """Length and width (cm) of a blob seen on the floor: its pixels are projected with the camera model and
+        measured along their main direction and across it. None if the blob reaches the horizon."""
+        ys, xs = np.nonzero(crop)
+        step = max(1, len(xs) // 150)  # at most ~150 pixels: enough for a size, keeps it fast
+        u = xs[::step].astype(np.float64) + left
+        v = ys[::step].astype(np.float64) + top
+        floor = _to_ground_many(self.config.camera, u, v, *self._size)
+        if floor is None or len(floor) < 3:
+            return None
+        centred = floor - floor.mean(axis=0)
+        _, vectors = np.linalg.eigh(centred.T @ centred)
+        along = centred @ vectors[:, 1]  # main direction (largest spread)
+        across = centred @ vectors[:, 0]
+        return float(np.ptp(along)), float(np.ptp(across))
 
     def _on_ground(self, blobs: list[_Blob], width: int, height: int) -> list[_Blob]:
         """Floor position (cm) of each dash; dashes above the horizon or too far away are dropped."""
@@ -381,14 +535,8 @@ class LaneDetector:
             if near:
                 tracked = self._grow(min(near, key=lambda t: t[0])[1], blobs, prev)
 
-        roi_height = max(1.0, bottom - self._roi_top_px)
-
         def score(chain: list[_Blob]) -> float:
-            if len(chain) < cfg.min_dashes:
-                return -math.inf
-            lowest = max(b.y for b in chain)
-            n = min(len(chain), cfg.score_max_dashes) if cfg.score_max_dashes > 0 else len(chain)
-            return n - cfg.far_penalty * (bottom - lowest) / roi_height
+            return self._score(chain, bottom)
 
         # Fresh start: seeds close to the car (on the floor, or near the bottom centre of the image); keep the
         # best-scoring chain.
@@ -411,6 +559,19 @@ class LaneDetector:
             return fresh
         return tracked
 
+    def _score(self, chain: list[_Blob], bottom: int) -> float:
+        """Chain score: number of dashes (capped) minus a penalty for starting far from the car."""
+        cfg = self.config
+        if len(chain) < cfg.min_dashes:
+            return -math.inf
+        if cfg.ground_chaining and cfg.ground_max_start_cm > 0:
+            if min(math.hypot(b.gx, b.gy) for b in chain) > cfg.ground_max_start_cm:
+                return -math.inf  # the chain starts too far from the car: something beyond the track, not our line
+        roi_height = max(1.0, bottom - self._roi_top_px)
+        lowest = max(b.y for b in chain)
+        n = min(len(chain), cfg.score_max_dashes) if cfg.score_max_dashes > 0 else len(chain)
+        return n - cfg.far_penalty * (bottom - lowest) / roi_height
+
     def _grow_both_ways(self, seed: _Blob, blobs: list[_Blob]) -> list[_Blob]:
         """Grow forward (up the image) from the seed, then backward towards the car; bottom first."""
         forward = self._grow(seed, blobs, None)
@@ -423,7 +584,24 @@ class LaneDetector:
             back_dir = (-1.0, 0.0) if self.config.ground_chaining else (0.0, 1.0)  # towards the car
         taken = {id(b) for b in forward[1:]}
         backward = self._grow(seed, [b for b in blobs if id(b) not in taken], None, back_dir, False)
-        return backward[:0:-1] + forward
+        return self._trim_odd_ends(backward[:0:-1] + forward)
+
+    def _trim_odd_ends(self, chain: list[_Blob]) -> list[_Blob]:
+        """Painted dashes are evenly spaced on the floor. A first or last step much longer than the typical
+        step of the chain is a jump to something else (a piece of border next to the car): drop that end."""
+        ratio = self.config.ground_step_ratio
+        if not self.config.ground_chaining or ratio <= 0:
+            return chain
+        while len(chain) >= 4:
+            steps = [math.dist(self._pos(a), self._pos(b)) for a, b in zip(chain, chain[1:])]
+            typical = float(np.median(steps[1:-1]))
+            if steps[0] > ratio * typical:
+                chain = chain[1:]
+            elif steps[-1] > ratio * typical:
+                chain = chain[:-1]
+            else:
+                break
+        return chain
 
     def _grow(
         self,
@@ -457,8 +635,8 @@ class LaneDetector:
             cx, cy = self._pos(cur)
             if ground:  # floor model less exact far away: allow a little more there
                 step_limit = cfg.ground_max_step_cm + cfg.ground_step_per_cm * max(0.0, cur.gx)
-            best, best_cost = None, math.inf
-            for b in blobs:
+            candidates = []
+            for k, b in enumerate(blobs):
                 if id(b) in used:
                     continue
                 bx, by = self._pos(b)
@@ -474,9 +652,9 @@ class LaneDetector:
                 # Prefer straight continuation; on the very first jump in the image (no direction known yet)
                 # the nearest dash wins. On the floor "straight ahead" is meaningful even for the first jump.
                 bend = 0.0 if len(chain) == 1 and prev is None and not ground else 2.0 * (1.0 - cos)
-                cost = dist * (1.0 + bend)
-                if cost < best_cost:
-                    best, best_cost = b, cost
+                candidates.append((dist * (1.0 + bend), k, b))  # k: on equal cost the first blob wins
+            # cheapest candidate whose gap to the current dash is clean track (see _gap_filled)
+            best = next((b for _, _, b in sorted(candidates) if not self._gap_filled(cur, b)), None)
             if best is None:
                 break
             bx, by = self._pos(best)
@@ -488,6 +666,22 @@ class LaneDetector:
             if forward and not ground:  # image only: far gaps shrink with perspective
                 step_limit = min(float(cfg.max_step), max(float(cfg.min_step_limit), cfg.max_step_growth * dist))
         return chain
+
+    def _gap_filled(self, a: _Blob, b: _Blob) -> bool:
+        """True if the gap between two blobs is not clean track: a solid border broken into pieces by the mask
+        stays darkish between the pieces, while between two painted dashes there is white (or grey) track."""
+        cfg = self.config
+        if cfg.max_gap_darkness <= 0 or self._background is None or self._response is None:
+            return False
+        rows, cols = self._response.shape
+        darkest_gap = 1.0
+        for t in (0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85):
+            x = int(round(a.x + t * (b.x - a.x)))
+            y = int(round(a.y + t * (b.y - a.y))) - self._roi_top_px
+            if 0 <= y < rows and 0 <= x < cols:
+                darkness = float(self._response[y, x]) / max(1.0, float(self._background[y, x]))
+                darkest_gap = min(darkest_gap, darkness)
+        return darkest_gap >= cfg.max_gap_darkness
 
     def _initial_direction(self, seed: _Blob, prev: np.ndarray | None) -> tuple[float, float]:
         """Direction to look for the next dash: along the previous path, else straight ahead (up the image)."""

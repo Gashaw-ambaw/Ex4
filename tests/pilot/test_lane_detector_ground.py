@@ -18,9 +18,10 @@ import pytest
 from src.pilot.ground import CameraModel
 from src.pilot.lane_detector import LaneDetector, LaneDetectorConfig
 from tests.pilot.pilot_helpers import load
+from tests.pilot.test_lane_detector_real_car import BEFORE_REAL_CAR  # the 2026-12-09 real-car filters, all off
 
 # Image-space chaining as it was before the floor chaining (for the "documents the failure" tests).
-IMAGE_CHAINING = LaneDetectorConfig(ground_chaining=False, min_peak_ratio=0.0, score_max_dashes=0)
+IMAGE_CHAINING = LaneDetectorConfig(ground_chaining=False, min_peak_ratio=0.0, score_max_dashes=0, **BEFORE_REAL_CAR)
 
 # (fixture, row, expected x of the middle line at that row)
 S_CORNER = [
@@ -53,7 +54,7 @@ def test_chevrons_are_not_chained() -> None:
 
 def test_chevrons_without_contrast_test_are_chained() -> None:
     """Documents why min_peak_ratio exists: on the floor the chevron pieces are spaced like dashes."""
-    est = LaneDetector(LaneDetectorConfig(min_peak_ratio=0.0)).detect(load("sim_chevrons"))
+    est = LaneDetector(LaneDetectorConfig(min_peak_ratio=0.0, **BEFORE_REAL_CAR)).detect(load("sim_chevrons"))
     assert any(abs(x - 207) > 30 for x, _ in est.dashes)
 
 

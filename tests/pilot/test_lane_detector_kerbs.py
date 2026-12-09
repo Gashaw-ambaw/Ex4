@@ -13,6 +13,7 @@ import pytest
 
 from src.pilot.lane_detector import LaneDetector, LaneDetectorConfig
 from tests.pilot.pilot_helpers import H, W, load, synthetic_track
+from tests.pilot.test_lane_detector_real_car import BEFORE_REAL_CAR  # the 2026-12-09 real-car filters, all off
 
 # (fixture, row, hand-measured x of the middle line at that row)
 SIM_KERB_FRAMES = [
@@ -35,7 +36,9 @@ def test_sim_bend_without_colour_test_takes_the_kerb(name: str, row: int, expect
     Uses the image-space chaining: chaining on the floor (the default since) avoids these kerbs even
     without the colour test (see the next test), so both guards are kept.
     """
-    old = LaneDetectorConfig(colour_chroma=0, ground_chaining=False, min_peak_ratio=0.0, score_max_dashes=0)
+    old = LaneDetectorConfig(
+        colour_chroma=0, ground_chaining=False, min_peak_ratio=0.0, score_max_dashes=0, **BEFORE_REAL_CAR
+    )
     est = LaneDetector(old).detect(load(name))
     assert not est.found or abs(est.x_at_row(row) - expected_x) > 40
 

@@ -185,6 +185,60 @@ view, both detectors report far blobs of another road (nearest chained dash 23�
 lecturer's videos it is < 20 cm in 99 % of found frames). It does not cause a departure in the bench
 now; a "chain must start within N cm" rule is the next candidate if it does.
 
+## The real car (our sheet track, 2026-12-09)
+
+**Data.** 48 hand-labelled frames (dash centres) from the four races of 2026-12-09
+(`outputs/races/2026-12-09_essai{1,3,4}_original.mp4`) and two car tests (`outputs/car_test/133008`,
+`135105`): glare spots (lamp, window), the rug and objects next to the sheet, the solid border near the
+car, oblique dashes after a loss. Plus 7 frames with no dash visible (must be lost). Scripts and labels
+in `outputs/vision_real/` (not committed). 9 of them are frozen in `tests/pilot/fixtures/real_*.jpg`
+(640x360, upper half blacked out; 3 are copies with the dashes painted out, as negatives).
+
+**Why it failed.** (1) Glare spots made the old Otsu polarity vote say "light lines on a dark road":
+every frame after that looked for the wrong lines. (2) The rug, the furniture and the border near the
+car gave dark blobs of dash size in the image, and they were chained.
+
+**New filters** (`LaneDetectorConfig`, all on by default, each one can be switched off with 0/False):
+
+| Option | Default | What it does |
+|---|---|---|
+| `ratio_polarity`, `polarity_min_factor` | True, 2.4 | polarity from brightness ratios (1/50/99 percentiles); below a factor 2.4 no vote, keep the current polarity. Glare reaches ~2.2, the inverted test frame 2.6 |
+| `min_dark_ratio` | 0.35 | a line pixel is darker than its local background by 35 % of that background (black-hat / closing), instead of one global Otsu threshold: works in glare and shadow |
+| `track_brightness`, `track_percentile` | 0.6, 75 | "track" around a dash = local background >= 0.6 x the 75th percentile of the region (saturated glare left out); the rug and the floor are darker |
+| `max_core_brightness` | 0.8 | the darkest pixel of a blob must be <= 0.8 x track brightness: pale blobs (glare edges, reflections) are dropped |
+| `dash_max_length_cm`, `dash_max_width_cm` | 10, 3 | blob size measured on the floor with the camera model (PCA): a long piece of border is not a dash |
+| `max_gap_darkness` | 0.2 | two blobs are not chained if the gap between them is dark all along: that is a solid line, not two dashes |
+| `ground_max_start_cm` | 25 | a chain must start within 25 cm of the car |
+| `ground_step_ratio` | 2.5 | a chain's first/last step longer than 2.5 x its median step is cut (a jump to a piece of border) |
+
+**Before / after** (same frames, default camera D37):
+
+| | before | after |
+|---|---|---|
+| real frames, each on its own (48) | 24 (50 %) | 48 (100 %) |
+| real frames, in sequence (tracking) | 26 (54 %) | 48 (100 %) |
+| frames without dashes correctly lost (7) | 4 | 5 (e4:1110 glare, e4:1250 border still give a short path) |
+| found % on the whole race videos | 78–100 % (essai4 77.9 %) | 100 % on all six |
+| lecturer videos 4–8, found % | 94.7 / 96.1 / 99.8 / 100 / 100 | 97.1 / 96.7 / 100 / 100 / 100 |
+| ms per frame (essai4, 1280x720 input) | 7.6 | 4.8 (exact halving before the resize) |
+
+Simulator: snake bench and the hand-drawn peanut stay as before (peanut seeds 1–8 at 25 %: 7/8 clean
+before and after; the failing seed moved from 3 to 6: very wide near dashes, wider than the 25 px kernel,
+are dropped by the ring test for a few frames).
+
+**Camera pitch (proposal, not applied).** The wall/floor horizon on the real videos is at row ~382 of
+720, which gives pitch -2.3 deg (the D37 model, -0.7 deg, puts it at 367; in `ground.py` a negative pitch
+looks up). With -2.3 the two road edges become parallel and ~20 cm apart (18–24 cm measured on the
+sheet); with -0.7 they are 17.6–19.3 cm and not parallel. The detector does not depend on it for the
+numbers above. Changing it for the real car is a shared decision (see the controller).
+
+**Known real-car failures.** Glare spot right on the far edge of the sheet (e4:1110) and the solid
+border near the car (e4:1250) when no dash is visible: a short path with confidence 0.5. Lecturer video
+4 752–777 (car in the hand) and 5:144, 5:836, 5:1306–1310 (only far dashes) are now lost instead of
+found. About 160 lecturer frames (~2 %) now give a path > 40 px away from the old one at 80 % height;
+a visual check of 48 runs found both better and worse cases (wrong: 4:377, 5:125, 5:754, short
+border pieces; better: 4:212, 4:297, 5:400, 5:606).
+
 ## Known failures (frame numbers)
 
 - **False positive when the car is handled:** 5:837 (a hand in front of the camera, conf 0.75),
@@ -199,6 +253,12 @@ now; a "chain must start within N cm" rule is the next candidate if it does.
 - The first frame of a run has no history: the seed heuristic can pick a wrong line on very sharp turns.
 
 ## Tests (`tests/pilot/`)
+
+`test_lane_detector_real_car.py` (19 tests): the 6 real frames with dashes are followed (±20 px of the
+hand labels at 640x360), the 3 frames without dashes are lost, glare does not flip the polarity (the old
+vote does), the old settings (`BEFORE_REAL_CAR`, every new filter off) fail on the rug and find lines on
+the no-dash frames, a pale glare strip is rejected, tracking across fixtures, config validation. The
+older documenting tests use `BEFORE_REAL_CAR` so that they still show what they were written for.
 
 `test_lane_detector_ground.py` (12 tests): two frozen simulator frames at the top of the S
 (`sim_s_corner_a/b.png`, expected x from the true dashes; image-space chaining takes the other branch),
