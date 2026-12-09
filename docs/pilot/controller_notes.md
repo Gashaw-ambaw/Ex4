@@ -35,8 +35,18 @@ WORLD uses: `from src.pilot.lane_pilot import LanePilot` → `reset()`, `process
 4. **Jump check**: the line on the floor cannot move sideways quickly. If the target moved more than
    `jump_cm` (8 cm) since the last accepted frame, the frame is ignored (detector switched to a kerb,
    an arrow, a parking line or another piece of road): the wheel is held (`HOLD` in the debug line)
-   for at most `jump_hold_s` (0.25 s), then the frame counts as "line lost". After that, a new line
-   is accepted when it is at the same place in two frames in a row.
+   for at most `jump_hold_s` (0.25 s), then the frame counts as "line lost". A path with no point
+   closer than `max_range_cm` (60 cm) is not usable either: it counts as "line lost" (before
+   2026-12-09 it was taken as a centred line at offset 0, which kept resetting the jump check and
+   the restart timer on the real race videos).
+   **Finding the line again** (no accepted line for `jump_hold_s`): a new line must stay at the same
+   place (within `jump_cm`) for `reacquire_s` (0.05 s, 2-3 frames); while already searching, a line
+   asking to turn *against* the search side (by more than `side_deadband`) must stay
+   `reacquire_against_s` (0.4 s). A blob or a kerb seen for a few frames after a loss is not
+   followed; a real line that stays is. Two variants were rejected in the simulator: "far from the
+   last accepted line = suspicious" (in a hairpin the real line moves > 8 cm sideways: the car drove
+   on straight and left the track, hand-drawn peanut seed 3) and the "against" rule applied also when
+   the line only jumped (still FOLLOW): one outlier frame had just flipped the side (seeds 6, 38, 39).
 5. **Smoothing**: clamp to `wheel_min..wheel_max`, deadband ±1, exponential smoothing
    (τ = 0.06 s), then a maximum change of **250 wheel points per second**, all based on the frame
    timestamps (`dt` clipped to 0.2 s): same behaviour at 10, 20 or 30 fps.
@@ -44,19 +54,21 @@ WORLD uses: `from src.pilot.lane_pilot import LanePilot` → `reset()`, `process
    (0.6 … 1.0), clamped to `min_speed..max_speed` (20 %…60 %, never negative, R15).
    `bend` = angle between the start and the end of the path in the image (90° = 1): the car slows
    down *before* the curve. Speeding up is limited to 60 %/s, slowing down to 250 %/s.
-7. **Line lost / restart** (state machine `FOLLOW → SEARCH → STOPPED → FOLLOW`):
+7. **Line lost / restart** (state machine `FOLLOW → SEARCH → STOPPED ⇄ RETRY → FOLLOW`, changed
+   2026-12-09 after the first real races, see "Real car" below):
 
    | State | Wheel | Speed | Leaves when |
    |---|---|---|---|
    | `FOLLOW` | steering above | speed above | line lost → `SEARCH` |
-   | `SEARCH` | towards the side where the line went: `50 ± max(search_turn, abs(last wheel − 50) + search_push)` (`search_turn` 50 → full lock), clamped, rate-limited; straight on if the line was going straight (wheel within ±10 of 50) | `search_speed` (20 %), never faster than before the loss | line back → `FOLLOW`; still lost after `search_s` (**2.5 s**) → `STOPPED` |
-   | `STOPPED` | aims at the line again if it is seen (car not moving) | 0 (automatic stop, no reverse) | line seen continuously for `resume_s` (0.5 s) → `FOLLOW` from `restart_speed` (15 %), then `accel` |
+   | `SEARCH` | towards the side where the line went: `50 ± max(search_turn, abs(last wheel − 50) + search_push)` (`search_turn` 50 → full lock), clamped, rate-limited; straight on if the line was going straight (wheel within ±10 of 50) | `search_speed` (20 %), never faster than before the loss | line back → `FOLLOW`; still lost after `search_s` (**8 s**) → `STOPPED` |
+   | `STOPPED` | aims at the line again if it is seen (car not moving) | 0 (automatic stop, no reverse) | line seen continuously for `resume_s` (0.3 s) → `FOLLOW` from `restart_speed` (15 %), then `accel`; after `retry_pause_s` (2 s) → `RETRY` |
+   | `RETRY` | as in `SEARCH` | `search_speed` | line back → `FOLLOW` at once (car already moving); after `retry_step_s` (0.5 s) → `STOPPED` again |
 
    The side is updated only by a line seen for at least `search_reset_s` (0.2 s), so one false
    detection just before a loss cannot flip it nor restart the search timer. `latch_stop=True`
-   (option, off by default) keeps the car stopped until `reset()`. `search_s` went from 1.0 to 2.5 s
-   and `search_turn` from 30 to 50 because the hairpins of the K6 mat need about 2 s at full lock at
-   15 % (sim: with 1.0 s the car stopped for good in the top-left hairpin in 3 to 4 of 5 runs at 15 %).
+   (option, off by default) keeps the car stopped, without retry steps, until `reset()`.
+   `search_turn` went from 30 to 50 because the hairpins of the K6 mat need about 2 s at full lock
+   at 15 %. `search_s` went 1.0 → 2.5 s (2026-12-08, K6 hairpins) → 8 s (2026-12-09, real car).
 
 **Emergency stop = WORLD.** The pilot only makes *automatic* stops (line lost too long). The emergency
 stop of the web app (D5) is WORLD's job: when pressed, `run.py` / the car sink must send `STOP`
@@ -160,6 +172,49 @@ Sample frames (not committed, `outputs/` is ignored): `outputs/overlay/samples_c
 (magenta dot = target point; bottom-left debug line: frame, ms, confidence, state, target offset in cm,
 curvature asked in 1/cm, bend).
 
+## Real car, 2026-12-09: lost line -> stopped for good (fixed)
+
+First autonomous runs of the real car on a hand-drawn track (white sheet, 100×70 cm peanut). The
+car followed the line for 36 s (run 3) and 40 s (run 4), lost it on lamp/window reflections, searched
+2.5 s, set the speed to 0 and **never moved again** until the end of the 60 s, even when the line
+was detected again at times. Why (replay of the original videos, frame by frame, through `LanePilot`):
+
+1. **A stopped car sees the same image forever.** In run 3 the reflection stays in front of the
+   camera: with the car stopped, the detector never finds the line again, so the restart rule
+   ("line seen for `resume_s`") could never be met. Nothing in the controller ever moved the car.
+2. **The restart rule needed 0.5 s of *continuous* accepted line.** In run 4 the line was found in
+   most frames after the stop, but the target alternated between the real line, a kerb (+26 cm) and
+   a "far only" path. Every rejected frame reset the timer.
+3. **"Far only" paths were taken as a centred line.** When no point of the path was closer than
+   60 cm, `_steering` returned "keep the wheel, offset 0". That fake offset 0 became the reference
+   of the jump check, so the next real detection looked like a jump and was rejected.
+4. **False lines while stopped/searching:** the wheel was aimed at a blob or the solid border
+   (wheel 58-75 while the line had gone left).
+
+Changes: search for up to 8 s (still slow, wheel towards the line's side), then the safety stop
+with a short RETRY step (0.5 s at the search speed) every 2 s; a line back during a RETRY step is
+followed at once, while stopped after 0.3 s; "far only" = lost; while searching, a line asking to
+turn against the search side must stay 0.4 s before it is followed (2-3 frames otherwise).
+
+Open-loop replay of the original race videos (`outputs/races/2026-12-09_essai{3,4}_original.mp4`,
+1585 frames at ~26.4 fps, cap 50 %, detector of 2026-12-09 afternoon; the car in the video does not
+react to these commands, so this only checks that the commands never stay at 0 for ever):
+
+| Video | Frames at speed 0 (before → after) | Longest run at speed 0 | Last frame with speed > 0 | Wheel > 55 between 34 and 48 s (line had gone left) |
+|---|---|---|---|---|
+| run 3 | 616 → 382 | 23.3 s (to the end) → 2.0 s (a retry pause) | 36.7 s → 59.7 s | 0 → 0 |
+| run 4 | 385 → 76 | 8.4 s (to the end) → 2.0 s | 51.7 s → 59.7 s | 93 → 6 |
+
+After the loss in run 3 the detector finds the line in almost no frame (reflection), so the pilot
+searches (8 s at 20 %, wheel full left) then alternates 2 s stopped / 0.5 s at 20 %. In run 4 it
+keeps searching left and follows the line again whenever it is stable (47-49 s).
+
+Simulator check (no regression): snake order of the K6 mat, seeds 1-5, 20 % and 30 %: 10/10 clean
+laps before and after (43.0-43.5 s and 39.0-39.5 s). Hand-drawn peanut (scratch script, 25 %, 40 s,
+seeds 1-8 and 11-40, the same frozen copy of the detector for both): 36/38 runs with 2 laps and no
+off-road frame before and after, same lap times; seed 22 fails in both (the detector follows another
+piece of road), seed 39 cuts a corner in both (14 off-road frames).
+
 ## Limits
 
 - **The detector decides most failures now.** With the true dashes of the mat given to the same
@@ -176,9 +231,14 @@ curvature asked in 1/cm, bend).
   the speed is lower because of that (speed falls with the wheel angle).
 - **Car values are estimates** (D37): wheelbase, maximum steering angle and top speed are used to turn
   a curvature into a wheel %. Measure them on the car and put them in `ControllerConfig`.
-- **Longer search:** 2.5 s at up to 20 % is about 30 cm driven without seeing the line. In the
-  lecturer's video 4 (car picked up by hand) the car is no longer stopped automatically (the line
-  comes back after 1.4 s). The web app emergency stop (WORLD) stays the real safety.
+- **Long search:** 8 s at up to 20 % is up to ~1 m driven without seeing the line (in a circle at
+  full lock when the line went to one side), and the retry steps never end. That is the price of
+  "never stuck" on a small paper track; the web app emergency stop (WORLD) stays the real safety.
+- **Search speed on the real car:** `search_speed` is a % of the speed range of the car adapter.
+  With `outputs/car_test/race.py` (1 % = 0x8E, 100 % = 0x96) 1-7 % send 0x8E (barely moves) and
+  20 % sends 0x8F. The simulator has no dead zone (20 % = 12 cm/s, 1 % ≈ 0.6 cm/s), so a 1 %
+  default would make the simulated search useless; 20 % is kept as the default and is already
+  one step above the slowest moving value on the car.
 
 ## PILOT design choices (zone owner, validated 2026-12-02)
 

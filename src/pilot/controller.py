@@ -16,17 +16,25 @@ KISS pure pursuit on the floor (the textbook path follower for car-like robots):
 * **Jump check.** The line on the floor cannot move sideways fast. A target that jumped more than
   ``jump_cm`` since the last accepted frame is ignored (the detector switched to a kerb, an arrow or
   another road): the wheel is held for at most ``jump_hold_s``, then the frame counts as "line lost".
+  A path with no point closer than ``max_range_cm`` is not a usable line either (= lost).
+* **Finding the line again** (no accepted line for ``jump_hold_s``): a new line must stay at the same
+  place for ``reacquire_s``; a *suspicious* one (asking to turn the other way than the side where the
+  line was lost) for ``reacquire_against_s``. A blob or a kerb seen in a few frames is not followed,
+  a real line that stays is.
 * **Speed.** ``max_speed`` (can be changed at runtime by the web app, D5) reduced when the wheel
   is turned, when the path bends ahead (curvature) and when the detection is not sure (confidence);
   never below ``min_speed`` while following, never negative (R15). Speeding up is gradual, slowing
   down is fast.
-* **Line lost (validated 2026-12-02).** State machine FOLLOW -> SEARCH -> STOPPED -> FOLLOW.
+* **Line lost (2026-12-09, after the first real races).** FOLLOW -> SEARCH -> STOPPED <-> RETRY.
   The controller remembers on which side the line was going (sign of the last steering; straight on
   when the wheel was near 50). When the line is lost it SEARCHes: wheel turned clearly towards that
-  side, slow ``search_speed``, for ``search_s``. Line back during the search -> FOLLOW again, smoothly. Still lost after ``search_s``
-  -> STOPPED (speed 0, never reverse). Restart only when the line has been seen continuously for
-  ``resume_s`` (one or two lucky frames are not enough), from ``restart_speed`` with the normal gentle
-  acceleration. With ``latch_stop`` it stays stopped until :meth:`LaneController.reset` (= Start).
+  side, slow ``search_speed``, for up to ``search_s``. Line back -> FOLLOW again, smoothly. Still lost
+  after ``search_s`` -> STOPPED (speed 0, never reverse) for ``retry_pause_s``, then a short RETRY
+  step (``retry_step_s`` at ``search_speed``, same wheel), then stopped again, and so on: a stopped
+  car sees the same image forever, so it must move a little to find the line. Line back during a
+  RETRY step -> FOLLOW at once; while stopped -> after ``resume_s`` of line. The restart is from
+  ``restart_speed`` with the normal gentle acceleration. With ``latch_stop`` it stays stopped (no
+  retry) until :meth:`LaneController.reset` (= Start).
   The emergency stop of the web app is NOT handled here: it is WORLD's job (latched, needs Start).
 
 Every number lives in :class:`ControllerConfig` (one place to tune, D3).
@@ -44,6 +52,7 @@ from src.pilot.lane_detector import LaneEstimate
 FOLLOW = "FOLLOW"  # line seen, normal driving
 SEARCH = "SEARCH"  # line lost for a short time: turn towards the side where it went, slowly
 STOPPED = "STOPPED"  # line lost for too long: speed 0 (automatic stop)
+RETRY = "RETRY"  # stopped after a long search: short step at search speed to see something else
 HOLD = "HOLD"  # debug only: a jump of the line is being ignored, wheel held (still FOLLOW)
 
 
@@ -84,17 +93,24 @@ class ControllerConfig:
     accel: float = 60.0  # max speed increase, % per second (gradual start)
     decel: float = 250.0  # max speed decrease, % per second (slowing down is allowed to be fast)
 
-    # --- line lost: SEARCH then STOPPED (see docs/pilot/controller_notes.md) ---
-    search_s: float = 2.5  # search for the line this long, then stop (a hairpin at full lock needs ~2 s at 15 %)
-    search_speed: float = 20.0  # % ; slow speed while searching (never faster than when the line was lost)
+    reacquire_s: float = 0.05  # after a loss a new line must stay at the same place this long (2-3 frames)...
+    reacquire_against_s: float = 0.4  # ...or this long if it asks to turn the other way than the search
+    #                                  (a blob or a kerb seen after a loss is not followed)
+
+    # --- line lost: SEARCH, then STOPPED with short RETRY steps (see docs/pilot/controller_notes.md) ---
+    search_s: float = 8.0  # search for the line this long (slowly, wheel turned), then the safety stop
+    search_speed: float = 20.0  # % ; slow speed while searching and in retry steps (never faster than when
+    #                             the line was lost); on the real car: the slowest value that still moves it
     search_turn: float = 50.0  # wheel points from 50 towards the side of the line (50 -> wheel 0 or 100)...
     search_push: float = 10.0  # ...or the last wheel pushed this much further, whichever turns more
     side_deadband: float = 10.0  # |raw wheel - 50| below this = line going straight: search straight on
     search_reset_s: float = 0.2  # the line must be seen this long before a new loss starts a fresh search
     #                              and before it may change the remembered side (one false detection
     #                              neither gives another full search_s nor flips the search side)
+    retry_pause_s: float = 2.0  # stopped: wait this long (speed 0)...
+    retry_step_s: float = 0.5  # ...then move this long at search_speed (wheel as in the search), and repeat
     # --- restart after an automatic stop ---
-    resume_s: float = 0.5  # line seen continuously this long before moving again
+    resume_s: float = 0.3  # stopped (not in a retry step): line seen continuously this long before moving again
     restart_speed: float = 15.0  # % ; speed to start from, then the normal accel ramp
     latch_stop: bool = False  # True: after an automatic stop stay stopped until reset() (Start again)
 
@@ -111,6 +127,8 @@ class ControllerConfig:
             raise ValueError("need lookahead_cm > 0, wheelbase_cm > 0 and 0 < max_steer_deg < 90")
         if self.search_s < 0 or self.resume_s < 0 or self.jump_cm <= 0 or self.jump_hold_s < 0:
             raise ValueError("need search_s >= 0, resume_s >= 0, jump_cm > 0 and jump_hold_s >= 0")
+        if min(self.reacquire_s, self.reacquire_against_s, self.retry_step_s) < 0 or self.retry_pause_s <= 0:
+            raise ValueError("need reacquire_s, reacquire_against_s, retry_step_s >= 0 and retry_pause_s > 0")
         if not 0 <= self.search_speed <= 100 or not 0 <= self.restart_speed <= 100:
             raise ValueError("search_speed and restart_speed must be in 0..100")
 
@@ -172,9 +190,11 @@ class LaneController:
         self._last_raw = 50.0  # raw wheel of the last accepted frame (kept while a jump is ignored)
         self._cand = 0.0  # target offset (cm) of the previous frame with a line (accepted or not)
         self._cand_t: float | None = None
+        self._cand_since = 0.0  # start of the run of frames with the line at the same place
         self._lost_since: float | None = None  # start of the current search (None = no pending loss)
         self._seen_since: float | None = None  # first frame of the current run of frames with the line
         self._speed_at_loss = 0.0
+        self._stopped_since = 0.0  # time of the automatic stop (retry steps are timed from it)
         self._side = 0  # -1 = line went to the left, +1 = right, 0 = unknown
 
     def set_max_speed(self, percent: float) -> None:
@@ -191,7 +211,7 @@ class LaneController:
         self._last_t = timestamp
 
         steer = self._steering(estimate, width, height) if estimate.found and len(estimate.points) >= 2 else None
-        if steer is not None and self._is_jump(steer[1], timestamp):
+        if steer is not None and self._is_jump(steer[0], steer[1], timestamp):
             # The line jumped sideways: most likely another feature (kerb, arrow, other road). Ignore it:
             # keep the last steering for a short time (the real line is probably still there), then search.
             steer = None
@@ -209,29 +229,42 @@ class LaneController:
         return Command(int(round(_clip(self._wheel, 0, 100))), int(round(_clip(self._speed, 0, 100))))
 
     # ------------------------------------------------------------------ line seen
-    def _is_jump(self, offset: float, t: float) -> bool:
+    def _is_jump(self, raw: float, offset: float, t: float) -> bool:
         """Plausibility check of the line, on the sideways offset (cm) of the target point.
 
-        Accepted: close to the line accepted less than ``jump_hold_s`` ago, or (when there is no recent line,
-        e.g. after a jump held that long) seen at the same place in two frames in a row. Anything else is
-        a jump (detector switched to a kerb, an arrow or another road) and is ignored for now.
+        Accepted: close to the line accepted less than ``jump_hold_s`` ago, or (when there is no recent line:
+        after a loss or a jump held that long) seen at the same place for ``reacquire_s`` - for
+        ``reacquire_against_s`` if the pilot is searching and it asks to turn against the search side.
+        Anything else is a jump (detector switched to a kerb, a blob or another road): ignored for now.
         """
         cfg = self.config
         recent = self._ref_t is not None and t - self._ref_t < cfg.jump_hold_s
         consistent = (
             self._cand_t is not None and t - self._cand_t <= cfg.max_dt and abs(offset - self._cand) <= cfg.jump_cm
         )
+        if not consistent:
+            self._cand_since = t  # a new run of frames with the line at the same place starts here
         self._cand, self._cand_t = offset, t
-        if (recent and abs(offset - self._ref_offset) <= cfg.jump_cm) or (not recent and consistent):
+        if recent:
+            ok = abs(offset - self._ref_offset) <= cfg.jump_cm
+        else:
+            # Already searching (the line really disappeared) and this asks to turn the other way than the
+            # side where the line was lost: probably a blob or a kerb. Not checked when the line only jumped
+            # (still FOLLOW), nor on the distance to the last line: in a hairpin the line moves a lot sideways.
+            against = (
+                self.state != FOLLOW and self._side != 0 and (raw - 50.0) * self._side < -cfg.side_deadband
+            )
+            need = cfg.reacquire_against_s if against else cfg.reacquire_s
+            ok = consistent and t - self._cand_since >= need - 1e-9
+        if ok:
             self._ref_offset, self._ref_t = offset, t
-            return False
-        return True
+        return not ok
 
     def _follow(self, est: LaneEstimate, steer: tuple, t: float, dt: float) -> None:
         """Line seen and plausible: pure-pursuit wheel, speed from the turn, the bend and the confidence."""
         cfg = self.config
         seen_for = t - (self._seen_since if self._seen_since is not None else t)
-        restarting = False
+        restarting = self.state == RETRY  # the car is already moving a little: follow at once
         if self.state == STOPPED:
             if cfg.latch_stop or seen_for < cfg.resume_s:
                 # Stopped: keep the speed at 0 but already aim the wheel, so the restart is clean.
@@ -266,8 +299,10 @@ class LaneController:
 
     def _steering(
         self, est: LaneEstimate, width: int, height: int
-    ) -> tuple[float, float, float, float, tuple[float, float]]:
-        """Pure pursuit on the floor: raw wheel, target offset (cm), curvature (1/cm), bend, target pixel."""
+    ) -> tuple[float, float, float, float, tuple[float, float]] | None:
+        """Pure pursuit on the floor: raw wheel, target offset (cm), curvature (1/cm), bend, target pixel.
+
+        None when no point of the path is on the floor closer than ``max_range_cm``."""
         cfg = self.config
         shift = (0.5 - cfg.camera_center) * width  # off-centre camera: move the image so the axis is centred
         ground, pixels = [], []
@@ -276,8 +311,8 @@ class LaneController:
             if g is not None and g[0] <= cfg.max_range_cm:
                 ground.append(g)
                 pixels.append((float(x), float(y)))
-        if not ground:  # the line is only seen near the horizon: keep the wheel as it is
-            return self._wheel, 0.0, 0.0, 0.0, (float(est.points[0][0]), float(est.points[0][1]))
+        if not ground:  # the line is only seen near the horizon (or it is a blob there): not usable = lost
+            return None
         v_cm_s = self._speed / 100.0 * cfg.top_speed_cm_s
         look = cfg.lookahead_cm + cfg.latency_s * v_cm_s
         (fwd, right), k = _point_at_distance(ground, look)
@@ -310,16 +345,29 @@ class LaneController:
             lost_for = t - (self._lost_since if self._lost_since is not None else t)
             if lost_for >= cfg.search_s:
                 self.state = STOPPED
+                self._stopped_since = t
                 self._speed = 0.0  # automatic stop: always a real stop, whatever the decel limit
             else:
-                # Turn clearly towards the side where the line went, slowly (never faster than before).
-                if self._side != 0:
-                    turn = max(cfg.search_turn, abs(self._wheel - 50.0) + cfg.search_push)
-                    self._steer_towards(_clip(50.0 + self._side * turn, cfg.wheel_min, cfg.wheel_max), dt)
+                self._search_wheel(dt)
                 self._ramp_speed(min(cfg.search_speed, self._speed_at_loss, self.max_speed), dt)
-        else:  # STOPPED
-            self._speed = 0.0
+        if self.state in (STOPPED, RETRY):
+            # A stopped car sees the same image forever: every retry_pause_s, move a little (retry_step_s).
+            phase = (t - self._stopped_since) % (cfg.retry_pause_s + cfg.retry_step_s)
+            if cfg.latch_stop or phase < cfg.retry_pause_s:
+                self.state = STOPPED
+                self._speed = 0.0
+            else:
+                self.state = RETRY
+                self._search_wheel(dt)
+                self._speed = min(cfg.search_speed, self.max_speed)
         self.debug = ControlDebug(self.state, raw_wheel=self._wheel)
+
+    def _search_wheel(self, dt: float) -> None:
+        """Turn clearly towards the side where the line went (straight on if it was going straight)."""
+        cfg = self.config
+        if self._side != 0:
+            turn = max(cfg.search_turn, abs(self._wheel - 50.0) + cfg.search_push)
+            self._steer_towards(_clip(50.0 + self._side * turn, cfg.wheel_min, cfg.wheel_max), dt)
 
     def _ramp_speed(self, target: float, dt: float) -> None:
         cfg = self.config

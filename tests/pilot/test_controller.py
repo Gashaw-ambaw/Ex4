@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from src.common import Frame
-from src.pilot.controller import FOLLOW, SEARCH, STOPPED, ControllerConfig, LaneController
+from src.pilot.controller import FOLLOW, RETRY, SEARCH, STOPPED, ControllerConfig, LaneController
 from src.pilot.lane_detector import LaneEstimate
 from src.pilot.lane_pilot import LanePilot
 from tests.pilot.pilot_helpers import load, synthetic_track
@@ -263,6 +263,22 @@ def test_lane_pilot_real_curves(name: str, side: int) -> None:
     assert 0 < out.command.speed < 60  # slower than on a straight
 
 
+def test_lane_pilot_restarts_after_a_long_loss_on_real_frames() -> None:
+    # Real race 2026-12-09: lost line -> stopped -> never moved again. Now: line back after 12 s -> drives.
+    pilot = LanePilot()
+    pilot.set_max_speed(50)
+    out = _drive(pilot, load("straight_v7_f0"))
+    i0 = 30
+    speeds = []
+    for i in range(i0, i0 + int(12.0 / DT)):
+        speeds.append(pilot.process(Frame(load("no_line_v5_f1076"), i, i * DT)).command.speed)
+    assert 0 in speeds and max(speeds[-int(4.0 / DT):]) > 0  # stopped for safety, but retry steps go on
+    i0 += len(speeds)
+    for i in range(i0, i0 + int(1.5 / DT)):
+        out = pilot.process(Frame(load("straight_v7_f0"), i, i * DT))
+    assert out.line_found and out.command.speed > 0 and pilot.controller.state == FOLLOW
+
+
 def test_lane_pilot_real_straight_and_lost() -> None:
     pilot = LanePilot()
     out = _drive(pilot, load("straight_v7_f0"))
@@ -355,6 +371,78 @@ def test_lasting_jump_is_accepted_after_the_hold_time() -> None:
     _, t = run(ctrl, floor_path([(f, 0.0) for f in range(5, 50, 2)]), 50)
     moved, _ = run(ctrl, floor_path([(f, 6.0 + f * 0.3) for f in range(5, 50, 2)]), int(1.0 / DT), t0=t)
     assert moved[-1].wheel > 60  # the new line is real (it stayed): followed after jump_hold_s
+
+
+def test_line_back_after_a_long_loss_drives_again() -> None:
+    # Long loss (past the search, into the stop with retry steps), then the line comes back: drive on.
+    cfg = ControllerConfig()
+    for lost_s in (3.0, cfg.search_s + 1.0, cfg.search_s + cfg.retry_pause_s + 0.2, 20.0):
+        ctrl = LaneController(cfg)
+        _, t = run(ctrl, path(curve=0.004), 50)
+        lost, t = run(ctrl, LOST, int(lost_s / DT), t0=t)
+        back, _ = run(ctrl, path(), int(1.5 / DT), t0=t)
+        assert ctrl.state == FOLLOW and back[-1].speed > 20, lost_s
+        moving = [c.speed for c in back if c.speed > 0]
+        assert moving[0] <= max(cfg.restart_speed, cfg.search_speed) + cfg.accel * DT + 1  # restarts slowly...
+        assert all(b - a <= cfg.accel * DT + 1 for a, b in zip(moving, moving[1:]))  # ...then a gentle ramp
+
+
+def test_long_search_keeps_moving_slowly_then_stops_with_retry_steps() -> None:
+    cfg = ControllerConfig()
+    ctrl = LaneController(cfg)
+    _, t = run(ctrl, path(curve=0.004), 75)
+    n = int((cfg.search_s + 3 * (cfg.retry_pause_s + cfg.retry_step_s)) / DT)
+    states, speeds, wheels = [], [], []
+    for i in range(n):
+        c = ctrl.update(LOST, t + (i + 1) * DT, W, H)
+        states.append(ctrl.state), speeds.append(c.speed), wheels.append(c.wheel)
+    in_search = [s for s, st in zip(speeds, states) if st == SEARCH]
+    assert len(in_search) >= int(cfg.search_s / DT) - 3 and min(in_search[5:]) > 0  # moving during the search
+    assert max(speeds) <= cfg.search_speed
+    assert STOPPED in states and RETRY in states
+    steps = [s for s, st in zip(speeds, states) if st == RETRY]
+    assert all(s == cfg.search_speed for s in steps)  # retry steps at the slow search speed
+    assert len(steps) == pytest.approx(3 * cfg.retry_step_s / DT, abs=3)  # one step per pause+step period
+    assert all(w >= 50 + cfg.search_turn - 1 for w in wheels[10:])  # wheel towards the line's side (right)
+
+
+def test_latch_stop_has_no_retry_steps() -> None:
+    ctrl = LaneController(ControllerConfig(latch_stop=True))
+    t = _stop(ctrl)
+    lost, _ = run(ctrl, LOST, int(10.0 / DT), t0=t)
+    assert all(c.speed == 0 for c in lost) and ctrl.state == STOPPED
+
+
+def test_false_line_against_the_search_side_needs_to_stay() -> None:
+    cfg = ControllerConfig()
+    ctrl = LaneController(cfg)
+    _, t = run(ctrl, path(x0=W / 2 - 60, curve=-0.004), 75)  # line going left
+    _, t = run(ctrl, LOST, 10, t0=t)
+    blob = floor_path([(f, 12.0) for f in range(5, 50, 2)])  # something 12 cm to the right
+    short, t = run(ctrl, blob, int(0.25 / DT), t0=t)  # a blob or a kerb seen a few frames
+    assert ctrl.state == SEARCH and all(c.wheel < 50 for c in short)  # not followed: still searching left
+    longer, _ = run(ctrl, blob, int(0.5 / DT), t0=t)  # it stays: it is the line after all
+    assert ctrl.state == FOLLOW and longer[-1].wheel > 50
+
+
+def test_line_on_the_search_side_is_taken_back_quickly() -> None:
+    cfg = ControllerConfig()
+    ctrl = LaneController(cfg)
+    _, t = run(ctrl, path(x0=W / 2 - 60, curve=-0.004), 75)  # line going left
+    _, t = run(ctrl, LOST, 10, t0=t)
+    back, _ = run(ctrl, path(x0=W / 2 - 60, curve=-0.004), int(cfg.reacquire_s / DT) + 2, t0=t)
+    assert ctrl.state == FOLLOW and back[-1].speed > 0
+
+
+def test_line_seen_only_far_away_counts_as_lost() -> None:
+    # Regression (essai4 replay): a path with no point closer than max_range_cm was taken as a centred
+    # line (offset 0) and kept resetting the jump check and the restart timer.
+    ctrl = LaneController()
+    _, t = run(ctrl, path(), 50)
+    far = floor_path([(f, 0.0) for f in range(70, 120, 5)])
+    assert len(far.points) >= 2
+    run(ctrl, far, 10, t0=t)
+    assert ctrl.state == SEARCH
 
 
 def test_line_lost_on_a_straight_searches_straight_on() -> None:
