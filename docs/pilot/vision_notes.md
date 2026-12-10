@@ -226,11 +226,14 @@ Simulator: snake bench and the hand-drawn peanut stay as before (peanut seeds 1�
 before and after; the failing seed moved from 3 to 6: very wide near dashes, wider than the 25 px kernel,
 are dropped by the ring test for a few frames).
 
-**Camera pitch (proposal, not applied).** The wall/floor horizon on the real videos is at row ~382 of
-720, which gives pitch -2.3 deg (the D37 model, -0.7 deg, puts it at 367; in `ground.py` a negative pitch
+**Camera pitch (applied for the car pilot, see D40).** The wall/floor horizon on the real videos is at
+row ~382 of 720, which gives pitch -2.3 deg (the D37 model, -0.7 deg, puts it at 367; in `ground.py` a negative pitch
 looks up). With -2.3 the two road edges become parallel and ~20 cm apart (18–24 cm measured on the
 sheet); with -0.7 they are 17.6–19.3 cm and not parallel. The detector does not depend on it for the
-numbers above. Changing it for the real car is a shared decision (see the controller).
+numbers above. The value is measured indirectly, from the horizon row, so it depends on the assumed
+field of view (98.2 deg). It is applied to the real car since the teammate's commit db97173
+(`CAR_CAMERA_PITCH_DEG` in `src/world/car.py`, used by `run.py` `car_pilot()`); the simulator and the
+lecturer's videos keep -0.7.
 
 **Known real-car failures.** Glare spot right on the far edge of the sheet (e4:1110) and the solid
 border near the car (e4:1250) when no dash is visible: a short path with confidence 0.5. Lecturer video

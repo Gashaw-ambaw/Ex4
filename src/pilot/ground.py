@@ -20,7 +20,10 @@ class CameraModel:
     """Camera mounting and lens (D37, fitted on the real K6 video)."""
 
     height_cm: float = 3.3  # camera height above the floor
-    pitch_deg: float = -0.7  # negative = looking slightly down
+    # Negative = looking slightly up (to_ground: down = sin(pitch) + yn*cos(pitch)). -0.7 is D37's value for
+    # the lecturer's K6 videos and the simulator; the real car uses -2.3 (CAR_CAMERA_PITCH_DEG in
+    # src/world/car.py, applied by run.py car_pilot).
+    pitch_deg: float = -0.7  # negative = looking slightly up
     fov_deg: float = 98.2  # horizontal field of view
     k1: float = 0.37  # barrel distortion
 
