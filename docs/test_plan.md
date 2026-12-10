@@ -19,7 +19,7 @@ Purpose: how we know that each requirement in the [SRS](srs.md) works (assignmen
 - **Accepting a code change** (assignment To Do 8): (1) all pytest tests pass; (2) the simulator benchmark score is not worse than the last recorded score (the rule is in [benchmark](benchmark.md); the metric is proposed, B.4 is open until confirmed, and the real video list is TBD); (3) someone else, a teammate or another AI model, reads the diff.
 - **Roles and schedule:** A writes and runs the tests in `tests/pilot/`, B in `tests/world/`; the two of us run the acceptance tests together. Dates are in [SoW](sow.md) section 4 (ESTIMATE).
 - **Tunable values:** a test never hides a magic number; thresholds come from the parameter file (NFR-05).
-- **Risks:** car day was 2026-12-09 (checklist and what is still open: [car day](world/car_day.md)); the simulator has no closeness measure (B.3); pytest runs on B's laptop (2026-12-10: 255 passed).
+- **Risks:** car day was 2026-12-09 (checklist and what is still open: [car day](world/car_day.md)); the simulator has no closeness measure (B.3); pytest runs on B's laptop (MEASURED, `pytest -q`, 2026-12-10: 255 passed).
 
 ## 2 Test cases (STD)
 
