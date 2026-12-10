@@ -89,9 +89,10 @@ and every benchmark result uses them. Changing only the pitch would mix two sets
 not measured yet. After the next car day we refit the whole camera and use one set everywhere (this decision then ends).
 
 ## D41 — The car race ends with STOP when the video stops
-No new camera frame for 0.3 s (ESTIMATE) in a race = STOP burst, race ends, reason printed. The first frame gets 5 s (ESTIMATE).
-Why: without video the car drives blind on its last command. 0.3 s matches A's 300 ms watchdog; the largest frame gap in
-essai5/6 was 81 ms (MEASURED, one WiFi, two runs). The first frame is slower because the RTSP stream is still starting.
+No new camera frame for 1.0 s (ESTIMATE) in a race = STOP burst, race ends, reason printed. The first frame gets 5 s (ESTIMATE).
+Why: without video the car drives blind on its last command. We first chose 0.3 s (largest gap 81 ms in essai5/6), but essai7
+stopped after 8.4 s with the car on the road, because the WiFi stream jumped for a moment (MEASURED by A, one run). So 1.0 s
+(A's suggestion); the price is up to 1 s of blind driving. The first frame is slower because the RTSP stream is still starting.
 
 ---
 The earlier, longer version (with the proposals that were not agreed) is in git history: commit `30ee9a6`.

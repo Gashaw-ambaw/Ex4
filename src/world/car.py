@@ -29,7 +29,7 @@ PROBE_THROTTLE_MAX = 0xC0  # MEASURED by A on car day 2026-12-09: the top value 
 # from the horizon in the race video (row 382 of 720). Indirect: it depends on the field of view, which is not measured yet.
 CAR_CAMERA_PITCH_DEG = -2.3
 FPS_FALLBACK = 25.0  # ESTIMATE: frame rate used when the stream does not report one (set after car day)
-FRAME_TIMEOUT_S = 0.3  # ESTIMATE, matches A's 300 ms watchdog in controller_notes.md; the largest gap measured in essai5/6 was 81 ms
+FRAME_TIMEOUT_S = 1.0  # ESTIMATE, A's suggestion after essai7: the WiFi stream jumped and 0.3 s stopped a good run (largest gap in essai5/6 was 81 ms)
 FIRST_FRAME_TIMEOUT_S = 5.0  # ESTIMATE, RTSP start takes time; before the first frame the car has no command yet
 STOP_REPEATS = 10  # lecturer's stop_and_center: STOP 10 times, 0.05 s apart (UDP can drop packets)
 

@@ -206,8 +206,8 @@ def test_source_returns_none_when_the_stream_hangs():
 
 
 def test_default_timeouts_are_the_estimates_of_the_plan():
-    # 0.3 s mid-race (A's watchdog, largest measured gap 81 ms); 5 s for the first frame (RTSP start).
-    assert FRAME_TIMEOUT_S == 0.3 and FIRST_FRAME_TIMEOUT_S == 5.0
+    # 1.0 s mid-race (essai7: a WiFi jump stopped a good run at 0.3 s); 5 s for the first frame (RTSP start).
+    assert FRAME_TIMEOUT_S == 1.0 and FIRST_FRAME_TIMEOUT_S == 5.0
 
 
 def test_source_stops_when_a_frame_is_late_mid_race():
