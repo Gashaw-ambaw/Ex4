@@ -38,11 +38,12 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-08 | B | Three reviews (code, traceability, doc-reviewer). Code fixed test first: a `--video` dry run never sends to the car IP; `probe` takes hex bytes in a safe range only (throttle 0x80..0xA6, steering 0x40..0xC0); "STOP NOT SENT" warning. Stale docs fixed (test_plan, sdd, D39, srs B.7, benchmark, car_day); Q16 white track; AI_USAGE row. 194 tests pass |
 | 2026-12-10 | B | P3.3: the car-day numbers (throttle 0x8E..0x96, `probe` up to 0xC0, camera pitch -2.3; MEASURED by A on 2026-12-09, the pitch indirectly from the horizon in the video) are in the code. `run.py race`: `--throttle-max`, FPS from the stream, one shared camera for detector and controller. Safety: `--video` refuses the car IP, the STOP burst survives errors and a second Ctrl+C, port checked. Two code reviews, 255 tests pass (MEASURED, `pytest -q`, 2026-12-10) |
 | 2026-12-10 | B | Docs from A's answers: D40 (car pilot -2.3, simulator -0.7), Q12 (throttle MEASURED), Q16 (our own track, the lecturer's may differ in size), SRS B.6/B.7, SDD, car day, AI_USAGE row. `decisions.md` had one old-encoding byte, so GitHub showed broken dashes: fixed. Traceability check: 4 doc fixes. A random test failure traced to `test_a_frame_renders_fast_enough_for_the_control_loop` (limit 0.3 s, normal 0.18-0.25 s, MEASURED): limit now 1.0 s (ESTIMATE). Another timing test, `test_lane_pilot_budget` (A, 25 ms), failed once under load: reported to A |
+| 2026-12-10 | B | Safety on the car (D41): the race ends with STOP when no new frame arrives for 0.3 s (first frame: 5 s; both ESTIMATE; the largest measured gap was 81 ms in essai5/6, MEASURED). The reason is printed. 7 new tests, 262 pass (MEASURED, `pytest -q`, 2026-12-10) |
 
 ## Next
 | Who | What |
 |---|---|
 | Both | Rest of [car_day](world/car_day.md): cm/s per byte, steering radius and dead zone, wheelbase, camera height, delay (then refit the whole camera, end of D40). A simulator that loads more than one track, from A's top photos of each new track |
-| B | From the code review, not urgent: shorter stream timeout or STOP when no fresh frame; car-only options with `--source sim` are ignored silently. Benchmark: median lap time as ranking rule 5 |
+| B | From the code review, not urgent: car-only options with `--source sim` are ignored silently. Benchmark: median lap time as ranking rule 5 |
 | B | Later, from the doc-reviewer: owner column and the staff check of (a)+(b) in `sow.md`; `sdd.md` (video recorder row, overlay as a `run.py` step, "parameter file", note on `loop.py`); UC-2 precondition and a requirement trace table in `use_cases.md`; one home for open questions; contract "VALIDATED" vs "review and freeze" |
 | A | (A fills in) |
