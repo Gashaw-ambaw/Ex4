@@ -9,6 +9,8 @@ import pytest
 
 from src.common import STOP, Command, Frame
 from src.world.car import (
+    CAR_CAMERA_PITCH_DEG,
+    PROBE_THROTTLE_MAX,
     STOP_REPEATS,
     THROTTLE_MAX,
     THROTTLE_MIN_MOVE,
@@ -29,8 +31,21 @@ def test_stop_packet_is_the_lecturers_stop_packet():
     assert build_packet(50, 0) == LECTURER_STOP
 
 
-def test_full_speed_straight_is_the_lecturers_forward_packet():
-    assert build_packet(50, 100) == LECTURER_FORWARD
+def test_full_speed_straight_packet_carries_the_throttle_max():
+    assert build_packet(50, 100, throttle_max=0xA0) == packet_from_bytes(0x80, 0xA0)
+
+
+def test_car_constants_are_the_values_measured_on_car_day():
+    # MEASURED by A on the car, 2026-12-09.
+    assert (THROTTLE_MIN_MOVE, THROTTLE_MAX, PROBE_THROTTLE_MAX) == (0x8E, 0x96, 0xC0)
+    assert CAR_CAMERA_PITCH_DEG == -2.3
+
+
+def test_speed_100_gives_the_throttle_max_asked_for():
+    # run.py race --throttle-max changes the top speed on the field without a code change.
+    assert speed_to_byte(100, throttle_max=0xA0) == 0xA0
+    assert speed_to_byte(1, throttle_max=0xA0) == THROTTLE_MIN_MOVE
+    assert speed_to_byte(0, throttle_max=0xA0) == 0x80
 
 
 def test_checksum_is_xor_of_steering_throttle_and_byte_11():
@@ -87,8 +102,27 @@ def test_sink_sends_one_packet_per_command(receiver):
     sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0)
     sink.send(Command(50, 100), FRAME)
     sink.send(Command(0, 0), FRAME)
-    assert received(receiver) == [LECTURER_FORWARD, build_packet(0, 0)]
+    assert received(receiver) == [build_packet(50, 100), build_packet(0, 0)]
     sink.close()
+
+
+def test_sink_uses_its_throttle_max_at_full_speed(receiver):
+    sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0, throttle_max=0xA0)
+    sink.send(Command(50, 100), FRAME)
+    assert received(receiver) == [packet_from_bytes(0x80, 0xA0)]
+    sink.close()
+
+
+@pytest.mark.parametrize("bad", [0x70, 0x80, THROTTLE_MIN_MOVE - 1, PROBE_THROTTLE_MAX + 1, 0x100])
+def test_sink_rejects_a_throttle_max_outside_the_safe_range(bad):
+    # Below the smallest moving byte a faster command would give a smaller byte (or reverse); above the tested top is unknown.
+    with pytest.raises(ValueError):
+        CarCommandSink("127.0.0.1", 9, throttle_max=bad)
+
+
+@pytest.mark.parametrize("edge", [THROTTLE_MIN_MOVE, PROBE_THROTTLE_MAX])
+def test_sink_accepts_the_edges_of_the_safe_range(edge):
+    CarCommandSink("127.0.0.1", 9, throttle_max=edge).sock.close()
 
 
 def test_sink_close_sends_stop_several_times_then_nothing(receiver):
@@ -103,11 +137,17 @@ def test_sink_close_sends_stop_several_times_then_nothing(receiver):
 class FakeCapture:
     """Stands in for cv2.VideoCapture: n frames, `delay` s each, then end of stream (or blocks if `hang`)."""
 
-    def __init__(self, n, delay=0.0, hang=False):
-        self.n, self.delay, self.hang, self.i = n, delay, hang, 0
+    def __init__(self, n, delay=0.0, hang=False, fps=0.0):
+        self.n, self.delay, self.hang, self.i, self.fps = n, delay, hang, 0, fps
+        self.calls = []
         self.released = threading.Event()
 
+    def get(self, prop):
+        self.calls.append("get")
+        return self.fps  # only CAP_PROP_FPS is asked for
+
     def read(self):
+        self.calls.append("read")
         if self.i >= self.n:
             if self.hang:
                 self.released.wait(5)  # like a stream that stops sending
@@ -171,6 +211,29 @@ def test_paced_source_reads_a_file_in_real_time_like_a_camera():
     source.close()
     assert time.monotonic() - start >= 5 / 50  # 6 frames at 50 fps take at least 0.1 s
     assert [f.index for f in frames] == [0, 1, 2, 3, 4, 5]  # a fast pilot keeps up: nothing skipped
+
+
+@pytest.mark.parametrize("stream_fps, expected", [
+    (30.0, 30.0),  # the stream says its rate: use it
+    (0.0, 25.0),  # unknown (OpenCV gives 0): fallback 25
+    (float("nan"), 25.0),
+    (1000.0, 25.0),  # not a camera rate: fallback 25
+    (-5.0, 25.0),
+    (None, 25.0),  # a capture that gives no number
+])
+def test_source_fps_comes_from_the_stream_with_fallback_25(stream_fps, expected):
+    source = CarFrameSource(capture=FakeCapture(0, fps=stream_fps), timeout_s=0.2)
+    assert source.fps == expected
+    source.close()
+
+
+def test_source_reads_the_fps_before_the_reader_thread_starts():
+    # OpenCV captures are not thread-safe: get() must not run while the thread is inside read().
+    capture = FakeCapture(3, fps=30.0)
+    source = CarFrameSource(capture=capture, timeout_s=1.0)
+    drain(source)
+    source.close()
+    assert capture.calls[0] == "get" and capture.calls.count("get") == 1
 
 
 def test_source_that_cannot_open_raises():
@@ -260,3 +323,41 @@ def test_a_warning_is_printed_when_no_stop_could_be_sent(monkeypatch, capsys):
     monkeypatch.setattr(car_module.socket, "socket", DeadSocket)
     probe(0x80, 0x90, 0.0, "127.0.0.1", 9, stop_gap_s=0)
     assert "STOP NOT SENT" in capsys.readouterr().out
+
+
+def test_stop_burst_survives_a_second_ctrl_c_and_still_raises_it(receiver, monkeypatch):
+    import src.world.car as car_module
+
+    calls = []
+
+    def sleep(_):
+        calls.append(1)
+        if len(calls) == 2:
+            raise KeyboardInterrupt  # the user presses Ctrl+C again in the middle of the burst
+
+    monkeypatch.setattr(car_module.time, "sleep", sleep)
+    sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1])
+    with pytest.raises(KeyboardInterrupt):
+        sink.close()
+    assert received(receiver) == [LECTURER_STOP] * STOP_REPEATS  # the car still got every STOP
+
+
+def test_stop_burst_survives_an_error_that_is_not_oserror(receiver, monkeypatch):
+    import src.world.car as car_module
+
+    class OddSocket(FlakySocket):
+        def sendto(self, data, address):
+            if not self.failed:
+                self.failed = True
+                raise OverflowError("port out of range")  # what a bad port gives
+            return self.real.sendto(data, address)
+
+    monkeypatch.setattr(car_module.socket, "socket", OddSocket)
+    CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0).close()
+    assert received(receiver) == [LECTURER_STOP] * (STOP_REPEATS - 1)
+
+
+def test_paced_true_uses_the_fps_of_the_stream():
+    source = CarFrameSource(capture=FakeCapture(0, fps=50.0), timeout_s=0.2, pace_fps=True)
+    assert source.pace_fps == 50.0
+    source.close()

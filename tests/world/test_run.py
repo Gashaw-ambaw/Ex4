@@ -61,6 +61,8 @@ def test_race_default_name_has_speed_and_seed():
 
 
 def test_race_on_the_car_path_with_a_video_file_and_a_local_receiver(tmp_path):
+    from src.world import car
+
     # No car needed: a video file stands in for the camera, a local UDP socket for the car.
     video = tmp_path / "cam.mp4"
     writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 20, (160, 96))
@@ -73,9 +75,17 @@ def test_race_on_the_car_path_with_a_video_file_and_a_local_receiver(tmp_path):
     out = tmp_path / "races"
     frames = run.main(["race", "--source", "car", "--video", str(video), "--car-ip", "127.0.0.1",
                        "--car-port", str(rx.getsockname()[1]), "--name", "t", "--out", str(out)])
-    first = rx.recv(64)
+    packets = []
+    try:
+        while True:
+            packets.append(rx.recv(64))
+    except socket.timeout:
+        pass
     rx.close()
-    assert frames >= 1 and len(first) == 16  # at least one drive packet reached the "car"
+    assert frames >= 1 and all(len(p) == 16 for p in packets)  # drive packets reached the "car"
+    throttles = [p[10] for p in packets[:-10]]
+    assert throttles and all(t == 0x80 or 0x8E <= t <= 0x96 for t in throttles)  # never above THROTTLE_MAX
+    assert packets[-10:] == [car.packet_from_bytes(0x80, 0x80)] * 10  # the race always ends with the STOP burst
     assert len(list(out.glob("*_t_original.mp4"))) == 1 and len(list(out.glob("*_t_overlay.mp4"))) == 1
     assert len(list(out.glob("*_t.csv"))) == 1  # the car race writes the CSV too
 
@@ -120,7 +130,7 @@ def test_probe_subcommand_drives_a_local_receiver_then_stops():
 @pytest.mark.parametrize("args", [
     ["--throttle", "90"],  # decimal: meant 0x90, would be 0x5A (below stop)
     ["--throttle", "0x7F"],  # below stop (reverse?)
-    ["--throttle", "0xA7"],  # above the car-day limit
+    ["--throttle", "0xC1"],  # above the limit measured on car day (0xC0)
     ["--throttle", "0x80", "--steer", "0x3F"],  # past full left
     ["--throttle", "0x80", "--steer", "0xC1"],  # past full right
 ])
@@ -130,8 +140,8 @@ def test_probe_rejects_unsafe_or_decimal_bytes(args):
 
 
 def test_probe_accepts_the_edges_of_the_safe_range():
-    args = run.parse_args(["probe", "--throttle", "0xA6", "--steer", "0x40"])
-    assert args.throttle == 0xA6 and args.steer == 0x40
+    args = run.parse_args(["probe", "--throttle", "0xC0", "--steer", "0x40"])
+    assert args.throttle == 0xC0 and args.steer == 0x40
     assert run.parse_args(["probe", "--throttle", "0x80", "--steer", "0xC0"]).steer == 0xC0
 
 
@@ -146,10 +156,117 @@ def test_video_dry_run_never_sends_to_the_car_ip(tmp_path, monkeypatch):
     addresses = []
     real_sink = car.CarCommandSink
 
-    def spy(ip=car.CAR_IP, port=car.CONTROL_PORT, stop_gap_s=0.05):
+    def spy(ip=car.CAR_IP, port=car.CONTROL_PORT, stop_gap_s=0.05, throttle_max=car.THROTTLE_MAX):
         addresses.append(ip)
         return real_sink("127.0.0.1", 9, 0)  # port 9 (discard): nothing listens
 
     monkeypatch.setattr(car, "CarCommandSink", spy)
     run.main(["race", "--source", "car", "--video", str(video), "--max-frames", "2", "--out", str(tmp_path)])
     assert addresses == ["127.0.0.1"]  # no --car-ip with --video: the laptop itself, never the real car
+
+
+def test_race_throttle_max_is_hex_with_the_measured_default():
+    assert run.parse_args(["race", "--source", "car"]).throttle_max == 0x96
+    assert run.parse_args(["race", "--source", "car", "--throttle-max", "0xA0"]).throttle_max == 0xA0
+    # The edges of the range are accepted (an off-by-one range would fail here).
+    assert run.parse_args(["race", "--source", "car", "--throttle-max", "0x8E"]).throttle_max == 0x8E
+    assert run.parse_args(["race", "--source", "car", "--throttle-max", "0xC0"]).throttle_max == 0xC0
+
+
+@pytest.mark.parametrize("value", ["96", "0x8D", "0xC1"])  # decimal, below MIN_MOVE, above the probe limit
+def test_race_throttle_max_rejects_unsafe_or_decimal(value):
+    with pytest.raises(SystemExit):
+        run.parse_args(["race", "--source", "car", "--throttle-max", value])
+
+
+def write_video(path, fps, n=3):
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (64, 36))
+    for _ in range(n):
+        w.write(np.zeros((36, 64, 3), np.uint8))
+    w.release()
+
+
+def spy_race(monkeypatch):
+    """Catch what run.py gives to run_race and RaceRecorder, without running a race."""
+    import src.world.race as race
+
+    seen = {}
+
+    def fake_run_race(source, pilot, sinks, recorder, max_frames):
+        seen.update(pilot=pilot, sinks=sinks, recorder=recorder, source=source)
+        for s in sinks:
+            s.close()
+        source.close()
+        return 0
+
+    monkeypatch.setattr(race, "run_race", fake_run_race)
+    return seen
+
+
+def test_race_car_sink_gets_the_throttle_max(tmp_path, monkeypatch):
+    video = tmp_path / "v.mp4"
+    write_video(video, 20)
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--throttle-max", "0xA0",
+              "--out", str(tmp_path)])
+    assert seen["sinks"][0].throttle_max == 0xA0
+
+
+def test_race_car_fps_comes_from_the_stream(tmp_path, monkeypatch):
+    video = tmp_path / "v.mp4"
+    write_video(video, 30)
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
+    assert seen["recorder"].fps == 30
+    assert seen["source"].pace_fps == 30  # the file is played at its own rate, like a camera
+
+
+def test_race_car_pilot_uses_one_camera_with_the_measured_pitch(tmp_path, monkeypatch):
+    from src.world import car
+
+    video = tmp_path / "v.mp4"
+    write_video(video, 20)
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
+    cfg = seen["pilot"].config
+    assert cfg.detector.camera is cfg.controller.camera  # detector and controller see the same floor
+    assert cfg.detector.camera.pitch_deg == car.CAR_CAMERA_PITCH_DEG
+
+
+def test_race_sim_pilot_keeps_the_default_camera(tmp_path, monkeypatch):
+    from src.pilot.ground import CameraModel
+
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "sim", "--out", str(tmp_path)])
+    assert seen["pilot"].config.detector.camera.pitch_deg == CameraModel().pitch_deg
+
+
+def test_video_dry_run_refuses_the_real_car_ip():
+    # A recorded video must never steer the real car: copy a car-day command line, add --video, the car would move.
+    with pytest.raises(SystemExit):
+        run.parse_args(["race", "--source", "car", "--video", "x.mp4", "--car-ip", "172.16.11.1"])
+    run.parse_args(["race", "--source", "car", "--video", "x.mp4", "--car-ip", "127.0.0.1"])  # the laptop itself is fine
+    run.parse_args(["race", "--source", "car", "--car-ip", "172.16.11.1"])  # the real car without --video is the real race
+
+
+@pytest.mark.parametrize("port", ["0", "-1", "65536"])
+def test_car_port_must_be_a_real_port(port):
+    with pytest.raises(SystemExit):
+        run.parse_args(["race", "--source", "car", "--car-port", port])
+    with pytest.raises(SystemExit):
+        run.parse_args(["probe", "--throttle", "0x90", "--car-port", port])
+
+
+def test_race_prints_the_fps_it_uses(tmp_path, monkeypatch, capsys):
+    video = tmp_path / "v.mp4"
+    write_video(video, 30)
+    spy_race(monkeypatch)
+    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
+    assert "fps=30" in capsys.readouterr().out  # on car day: compare with the real rate (frames / seconds)
+
+
+def test_video_that_does_not_exist_gives_a_clean_error(tmp_path, capsys):
+    with pytest.raises(SystemExit) as stop:
+        run.main(["race", "--source", "car", "--video", str(tmp_path / "missing.mp4"), "--car-port", "9",
+                  "--out", str(tmp_path)])
+    assert stop.value.code == 2 and "cannot open" in capsys.readouterr().err

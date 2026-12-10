@@ -20,12 +20,14 @@ STEERING_BYTE, THROTTLE_BYTE, CHECKSUM_BYTE = 9, 10, 14
 CHECKSUM_INPUTS = (9, 10, 11)  # bytes XORed together into the checksum
 STEER_LEFT, STEER_CENTER, STEER_RIGHT = 0x40, 0x80, 0xC0  # lecturer: key A lowers the value (left: ESTIMATE, check on the car)
 THROTTLE_STOP = 0x80
-# The useful throttle range of the car. Both ESTIMATE until measured on the car (P3.3, Q12):
-# lift the car, raise the byte one by one, note where the wheels start to turn (MIN_MOVE) and the top safe value (MAX).
-THROTTLE_MIN_MOVE = 0x81  # smallest value that moves the car (guess: one step above stop)
-THROTTLE_MAX = 0x8A  # the lecturer's "gentle forward" = our 100 %; raise slowly on the car
-# Safe range for `run.py probe` on car day (docs/world/car_day.md): no reverse, no full throttle, servo limits.
-PROBE_THROTTLE_MAX = 0xA6  # ESTIMATE: top of the throttle test in web research 2026-12-08; raise here if the car needs more
+# The useful throttle range of the car: MEASURED by A on car day 2026-12-09 (car lifted, byte raised one by one).
+THROTTLE_MIN_MOVE = 0x8E  # smallest value that moves the car
+THROTTLE_MAX = 0x96  # our 100 % (run 5: 60 s, about 2 laps, no departure); `run.py race --throttle-max` changes it
+# Safe range for `run.py probe` (docs/world/car_day.md): no reverse, servo limits, throttle up to this byte.
+PROBE_THROTTLE_MAX = 0xC0  # MEASURED by A on car day 2026-12-09: the top value tried on the car
+# Car camera pitch for the pilot's floor model (negative = looking down): MEASURED by A on car day 2026-12-09.
+CAR_CAMERA_PITCH_DEG = -2.3
+FPS_FALLBACK = 25.0  # ESTIMATE: frame rate used when the stream does not report one (set after car day)
 STOP_REPEATS = 10  # lecturer's stop_and_center: STOP 10 times, 0.05 s apart (UDP can drop packets)
 
 
@@ -34,13 +36,13 @@ def wheel_to_byte(wheel: int) -> int:
     return round(STEER_LEFT + (STEER_RIGHT - STEER_LEFT) * wheel / 100)
 
 
-def speed_to_byte(speed: int) -> int:
-    """Speed % (0 to 100, no reverse) -> throttle byte. 0 = stop; 1-100 = linear from THROTTLE_MIN_MOVE to THROTTLE_MAX,
+def speed_to_byte(speed: int, throttle_max: int = THROTTLE_MAX) -> int:
+    """Speed % (0 to 100, no reverse) -> throttle byte. 0 = stop; 1-100 = linear from THROTTLE_MIN_MOVE to throttle_max,
     so every speed above 0 really moves the car (no dead zone).
     Upgrade path: if the car turns out not linear, replace this body by a calibration table (% -> byte) measured on the car."""
     if speed <= 0:
         return THROTTLE_STOP
-    return round(THROTTLE_MIN_MOVE + (THROTTLE_MAX - THROTTLE_MIN_MOVE) * (speed - 1) / 99)
+    return round(THROTTLE_MIN_MOVE + (throttle_max - THROTTLE_MIN_MOVE) * (speed - 1) / 99)
 
 
 def packet_from_bytes(steer_byte: int, throttle_byte: int) -> bytes:
@@ -55,29 +57,38 @@ def packet_from_bytes(steer_byte: int, throttle_byte: int) -> bytes:
     return bytes(packet)
 
 
-def build_packet(wheel: int, speed: int) -> bytes:
+def build_packet(wheel: int, speed: int, throttle_max: int = THROTTLE_MAX) -> bytes:
     """The lecturer's 16-byte drive packet with our wheel and speed in it."""
-    return packet_from_bytes(wheel_to_byte(wheel), speed_to_byte(speed))
+    return packet_from_bytes(wheel_to_byte(wheel), speed_to_byte(speed, throttle_max))
 
 
 def send_stop_burst(sock, address, gap_s: float) -> None:
-    """Send STOP STOP_REPEATS times, then close the socket. A failed send (e.g. WiFi drop) does not end the burst:
-    the next STOP may still get through, and the car must stop."""
+    """Send STOP STOP_REPEATS times, then close the socket. A failed send (e.g. WiFi drop, bad port) does not end the burst:
+    the next STOP may still get through, and the car must stop. A Ctrl+C during the burst is kept until the burst is done,
+    then raised again (the STOP matters more than the quick exit)."""
     stop = packet_from_bytes(STEER_CENTER, THROTTLE_STOP)
     sent = 0
+    interrupted = None
     try:
         for _ in range(STOP_REPEATS):
             try:
                 sock.sendto(stop, address)
                 sent += 1
-            except OSError:
+            except KeyboardInterrupt as e:
+                interrupted = interrupted or e
+            except Exception:  # OSError, or e.g. OverflowError for a bad port: try the next STOP
                 pass
-            if gap_s:
-                time.sleep(gap_s)
+            try:
+                if gap_s:
+                    time.sleep(gap_s)
+            except KeyboardInterrupt as e:
+                interrupted = interrupted or e
     finally:
         sock.close()
         if sent == 0:  # only when the system reports the error; a lost UDP packet is not seen here
             print("STOP NOT SENT: the network failed. Catch the car!")
+    if interrupted:
+        raise interrupted
 
 
 def probe(steer_byte: int, throttle_byte: int, seconds: float, ip: str = CAR_IP, port: int = CONTROL_PORT,
@@ -101,18 +112,33 @@ def probe(steer_byte: int, throttle_byte: int, seconds: float, ip: str = CAR_IP,
     return sent
 
 
+def stream_fps(capture) -> float:
+    """Frame rate a cv2 capture reports. Fallback when it is 0, not a number or not a camera rate."""
+    try:
+        value = float(capture.get(cv2.CAP_PROP_FPS))
+    except (TypeError, ValueError):
+        return FPS_FALLBACK  # the capture gave no number
+    return value if 1 <= value <= 120 else FPS_FALLBACK  # NaN fails the test too
+
+
 class CarCommandSink(CommandSink):
     """Sends one UDP packet per command. close() sends STOP several times (the car must stop), then ignores commands."""
 
-    def __init__(self, ip: str = CAR_IP, port: int = CONTROL_PORT, stop_gap_s: float = 0.05) -> None:
+    def __init__(self, ip: str = CAR_IP, port: int = CONTROL_PORT, stop_gap_s: float = 0.05,
+                 throttle_max: int = THROTTLE_MAX) -> None:
+        # Safety here too, not only in run.py: below MIN_MOVE a faster command would send a smaller byte (or reverse),
+        # above the tested top the car was never tried.
+        if not THROTTLE_MIN_MOVE <= throttle_max <= PROBE_THROTTLE_MAX:
+            raise ValueError(f"throttle_max 0x{throttle_max:X} is outside 0x{THROTTLE_MIN_MOVE:02X}..0x{PROBE_THROTTLE_MAX:02X}")
         self.address = (ip, port)
+        self.throttle_max = throttle_max  # the byte sent at speed 100 %
         self.stop_gap_s = stop_gap_s
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.closed = False
 
     def send(self, command: Command, frame: Frame) -> None:
         if not self.closed:
-            self.sock.sendto(build_packet(command.wheel, command.speed), self.address)
+            self.sock.sendto(build_packet(command.wheel, command.speed, self.throttle_max), self.address)
 
     def close(self) -> None:
         if self.closed:
@@ -125,9 +151,9 @@ class CarFrameSource(FrameSource):
     """Camera frames from the car. A thread reads all the time and keeps only the newest frame (D7);
     frames that were replaced before the pilot took them go into `skipped_timestamps` (D4: one CSV row each)."""
 
-    def __init__(self, url: str = RTSP_URL, timeout_s: float = 1.0, capture=None, pace_fps: float | None = None) -> None:
+    def __init__(self, url: str = RTSP_URL, timeout_s: float = 1.0, capture=None, pace_fps: float | bool | None = None) -> None:
         # timeout_s (ESTIMATE): no new frame for this long = the stream is lost, latest() returns None and the race ends.
-        # pace_fps: only for a video file (dry run): read at the file's frame rate, like a camera, not as fast as possible.
+        # pace_fps: only for a video file (dry run): read at this frame rate (True = the file's own), like a camera, not as fast as possible.
         self.pace_fps = pace_fps
         if capture is None:
             capture = cv2.VideoCapture(url)
@@ -135,6 +161,10 @@ class CarFrameSource(FrameSource):
                 raise ConnectionError(f"cannot open the car video {url} (is the laptop on the car WiFi?)")
             capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # lecturer: keep at most one frame in OpenCV's buffer
         self.capture = capture
+        # Read once, before the reader thread starts: an OpenCV capture is not safe to use from two threads.
+        self.fps = stream_fps(capture)  # frame rate for the race videos (fallback 25)
+        if pace_fps is True:  # a video file: play it at the rate the file reports
+            self.pace_fps = self.fps
         self.timeout_s = timeout_s
         self._cond = threading.Condition()
         self._newest: Frame | None = None  # read by the thread, not yet given to the pilot
