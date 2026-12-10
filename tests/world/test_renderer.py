@@ -88,7 +88,9 @@ def test_a_frame_renders_fast_enough_for_the_control_loop():
     r = Renderer(dataclasses.replace(P), synthetic_mat())
     r.render(10.0, 20.0, 0.0)
     best = min(_timed(r) for _ in range(3))
-    assert best < 0.3
+    # Limit 1.0 s (ESTIMATE, about 2x the slowest of 30 idle renders, MEASURED 2026-12-10: min 0.18, median 0.25, max 0.44 s).
+    # The old 0.3 s was too close to the normal time and failed when the laptop was busy; this still catches a big slowdown.
+    assert best < 1.0
 
 
 def _timed(r):
