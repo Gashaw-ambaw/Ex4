@@ -124,3 +124,20 @@ def test_max_frames_stops_the_race(tmp_path):
     rec = RaceRecorder(tmp_path, "r6", fps=20)
     assert run_race(ListSource(frames(10), []), FixedPilot(), [], rec, max_frames=4) == 4
     assert count_frames(rec.original_path) == 4
+
+
+class BrokenCloseSink(LogSink):
+    """close() fails, like a second Ctrl+C in the middle of the STOP burst."""
+
+    def close(self):
+        self.log.append(self.name)
+        raise KeyboardInterrupt
+
+
+def test_a_failing_sink_close_does_not_skip_the_other_closes(tmp_path):
+    log = []
+    rec = RaceRecorder(tmp_path, "r7", fps=20)
+    with pytest.raises(KeyboardInterrupt):
+        run_race(ListSource(frames(2), log), FixedPilot(), [BrokenCloseSink("car", log), LogSink("csv", log)], rec)
+    assert log == ["car", "csv", "source"]  # the CSV and the source were still closed
+    assert count_frames(rec.original_path) == 2  # and the video is readable
