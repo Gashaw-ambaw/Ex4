@@ -29,6 +29,8 @@ PROBE_THROTTLE_MAX = 0xC0  # MEASURED by A on car day 2026-12-09: the top value 
 # from the horizon in the race video (row 382 of 720). Indirect: it depends on the field of view, which is not measured yet.
 CAR_CAMERA_PITCH_DEG = -2.3
 FPS_FALLBACK = 25.0  # ESTIMATE: frame rate used when the stream does not report one (set after car day)
+FRAME_TIMEOUT_S = 0.3  # ESTIMATE, matches A's 300 ms watchdog in controller_notes.md; the largest gap measured in essai5/6 was 81 ms
+FIRST_FRAME_TIMEOUT_S = 5.0  # ESTIMATE, RTSP start takes time; before the first frame the car has no command yet
 STOP_REPEATS = 10  # lecturer's stop_and_center: STOP 10 times, 0.05 s apart (UDP can drop packets)
 
 
@@ -152,8 +154,10 @@ class CarFrameSource(FrameSource):
     """Camera frames from the car. A thread reads all the time and keeps only the newest frame (D7);
     frames that were replaced before the pilot took them go into `skipped_timestamps` (D4: one CSV row each)."""
 
-    def __init__(self, url: str = RTSP_URL, timeout_s: float = 1.0, capture=None, pace_fps: float | bool | None = None) -> None:
-        # timeout_s (ESTIMATE): no new frame for this long = the stream is lost, latest() returns None and the race ends.
+    def __init__(self, url: str = RTSP_URL, timeout_s: float = FRAME_TIMEOUT_S, capture=None,
+                 pace_fps: float | bool | None = None, first_frame_timeout_s: float = FIRST_FRAME_TIMEOUT_S) -> None:
+        # timeout_s: no new frame for this long = the stream is lost, latest() returns None and the race ends (sinks send STOP).
+        # first_frame_timeout_s: the wait for the very first frame is longer (the stream is still starting).
         # pace_fps: only for a video file (dry run): read at this frame rate (True = the file's own), like a camera, not as fast as possible.
         self.pace_fps = pace_fps
         if capture is None:
@@ -167,6 +171,9 @@ class CarFrameSource(FrameSource):
         if pace_fps is True:  # a video file: play it at the rate the file reports
             self.pace_fps = self.fps
         self.timeout_s = timeout_s
+        self.first_frame_timeout_s = first_frame_timeout_s
+        self.stop_reason: str | None = None  # why latest() returned None (None while the race runs); run.py prints it
+        self._gave_first = False
         self._cond = threading.Condition()
         self._newest: Frame | None = None  # read by the thread, not yet given to the pilot
         self._skipped: list[float] = []  # timestamps of frames replaced before the pilot took them
@@ -196,10 +203,18 @@ class CarFrameSource(FrameSource):
 
     def latest(self) -> Frame | None:
         # Wait until the thread has a frame the pilot has not seen yet, then hand it over with the skipped list.
+        wait_s = self.timeout_s if self._gave_first else self.first_frame_timeout_s
         with self._cond:
-            self._cond.wait_for(lambda: self._newest is not None or self._ended, timeout=self.timeout_s)
+            self._cond.wait_for(lambda: self._newest is not None or self._ended, timeout=wait_s)
             if self._newest is None:
-                return None  # end of stream, or nothing new within timeout_s
+                if self._ended:
+                    self.stop_reason = "end of stream"
+                elif self._gave_first:
+                    self.stop_reason = f"no new frame for {wait_s:g} s"
+                else:
+                    self.stop_reason = f"no first frame within {wait_s:g} s"
+                return None
+            self._gave_first = True
             f, self._newest = self._newest, None
             skipped, self._skipped = tuple(self._skipped), []
             return Frame(image=f.image, index=f.index, timestamp=f.timestamp, skipped_timestamps=skipped)

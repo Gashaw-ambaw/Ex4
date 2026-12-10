@@ -165,6 +165,9 @@ def run_race_cmd(args: argparse.Namespace) -> int:
     recorder = RaceRecorder(args.out, name, fps=fps)
     # A race does not stop when the car leaves the road: it runs until max_frames (60 s) or Ctrl+C.
     frames = run_race(source, pilot, sinks, recorder, max_frames=args.max_frames)
+    reason = getattr(source, "stop_reason", None)  # only the car source has one
+    if reason:
+        print(f"race ended: {reason} (STOP sent)")
     print(f"original: {recorder.original_path}\noverlay:  {recorder.overlay_path}\nframes={frames}")
     return frames
 

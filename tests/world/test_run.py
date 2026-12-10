@@ -270,3 +270,10 @@ def test_video_that_does_not_exist_gives_a_clean_error(tmp_path, capsys):
         run.main(["race", "--source", "car", "--video", str(tmp_path / "missing.mp4"), "--car-port", "9",
                   "--out", str(tmp_path)])
     assert stop.value.code == 2 and "cannot open" in capsys.readouterr().err
+
+
+def test_race_prints_why_it_ended(tmp_path, capsys):
+    video = tmp_path / "v.mp4"
+    write_video(video, 30)
+    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
+    assert "race ended: end of stream (STOP sent)" in capsys.readouterr().out

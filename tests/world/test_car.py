@@ -15,6 +15,8 @@ from src.world.car import (
     THROTTLE_MAX,
     THROTTLE_MIN_MOVE,
     CarCommandSink,
+    FIRST_FRAME_TIMEOUT_S,
+    FRAME_TIMEOUT_S,
     CarFrameSource,
     build_packet,
     packet_from_bytes,
@@ -201,6 +203,66 @@ def test_source_returns_none_when_the_stream_hangs():
     assert time.monotonic() - start < 1.0
     source.close()
     assert capture.released.is_set()
+
+
+def test_default_timeouts_are_the_estimates_of_the_plan():
+    # 0.3 s mid-race (A's watchdog, largest measured gap 81 ms); 5 s for the first frame (RTSP start).
+    assert FRAME_TIMEOUT_S == 0.3 and FIRST_FRAME_TIMEOUT_S == 5.0
+
+
+def test_source_stops_when_a_frame_is_late_mid_race():
+    source = CarFrameSource(capture=FakeCapture(2, delay=0.6), timeout_s=0.3, first_frame_timeout_s=2.0)
+    assert source.latest().index == 0  # the first frame may take longer than timeout_s
+    assert source.stop_reason is None  # still running
+    start = time.monotonic()
+    assert source.latest() is None  # the second frame needs 0.6 s, the wait is only 0.3 s
+    assert time.monotonic() - start < 0.55
+    assert source.stop_reason == "no new frame for 0.3 s"
+    source.close()
+
+
+def test_first_frame_gets_the_long_timeout():
+    source = CarFrameSource(capture=FakeCapture(1, delay=0.6), timeout_s=0.3, first_frame_timeout_s=2.0)
+    assert source.latest().index == 0  # 0.6 s is more than timeout_s but less than first_frame_timeout_s
+    source.close()
+
+
+def test_no_first_frame_gives_up_after_the_first_frame_timeout():
+    capture = FakeCapture(0, hang=True)
+    source = CarFrameSource(capture=capture, timeout_s=5.0, first_frame_timeout_s=0.3)
+    start = time.monotonic()
+    assert source.latest() is None
+    assert time.monotonic() - start < 1.0
+    assert "first frame" in source.stop_reason
+    source.close()
+
+
+def test_stop_reason_is_end_of_stream_when_the_stream_ends():
+    source = CarFrameSource(capture=FakeCapture(2), timeout_s=1.0)
+    drain(source)
+    assert source.stop_reason == "end of stream"
+    source.close()
+
+
+def test_race_sends_stop_when_the_stream_hangs(receiver, tmp_path):
+    from src.common import Pilot, PilotOutput
+    from src.world.race import RaceRecorder, run_race
+
+    class SteadyPilot(Pilot):
+        def process(self, frame):
+            return PilotOutput(Command(50, 30), path=[], line_found=True)
+
+        def reset(self):
+            pass
+
+    source = CarFrameSource(capture=FakeCapture(3, delay=0.01, hang=True), timeout_s=0.3, first_frame_timeout_s=2.0)
+    sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0)
+    start = time.monotonic()
+    count = run_race(source, SteadyPilot(), [sink], RaceRecorder(tmp_path, "hang", fps=25.0))
+    assert count >= 1 and time.monotonic() - start < 1.5  # ends by itself, no Ctrl+C (D7: a slow pilot may skip frames)
+    assert source.stop_reason == "no new frame for 0.3 s"
+    packets = received(receiver)
+    assert packets[-STOP_REPEATS:] == [LECTURER_STOP] * STOP_REPEATS  # the STOP burst comes last
 
 
 def test_paced_source_reads_a_file_in_real_time_like_a_camera():
