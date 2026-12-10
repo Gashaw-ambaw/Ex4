@@ -32,6 +32,12 @@ KISS pure pursuit on the floor (the textbook path follower for car-like robots):
   faster than ``accel_turning``. With ``predict_pose`` the latency is compensated by aiming from where
   the car will be after ``latency_s`` (it keeps its wheel meanwhile). All off by default (the simulated
   car brakes at once); ``REAL_CAR_CONTROL`` in ``lane_pilot.py`` holds the real-car values.
+* **Real steering (2026-12-10, measured on the car; all off by default, on in ``REAL_CAR_CONTROL``).**
+  ``min_radius_left_cm`` / ``min_radius_right_cm``: wheel linear in curvature, full lock = 1/radius per side, and
+  slowing down towards the turn floor when the path asks for (nearly) more than the car can turn;
+  ``dead_zone_left`` / ``dead_zone_right``: :func:`compensate_dead_zone` on the Command sent; ``turn_min_speed``:
+  higher speed floor at full lock (the turning car crawls); ``racing_shift``: racing line (outside before a
+  bend, inside at the apex, bounded by a fraction of half the road width; off in the profile too).
 * **Line lost (2026-12-09, after the first real races).** FOLLOW -> SEARCH -> STOPPED <-> RETRY.
   The controller remembers on which side the line was going (sign of the last steering; straight on
   when the wheel was near 50). When the line is lost it SEARCHes: wheel turned clearly towards that
@@ -111,6 +117,24 @@ class ControllerConfig:
     #                                     turn_ahead_full_deg): no speeding up just before a curve (None = accel)
     decel: float = 250.0  # max speed decrease, % per second (slowing down is allowed to be fast)
 
+    # --- real steering and racing line (2026-12-10 car measurements). ALL OFF BY DEFAULT; values for the real car
+    # are in REAL_CAR_CONTROL (lane_pilot.py). See docs/pilot/controller_notes.md "Real steering, 2026-12-10". ---
+    min_radius_left_cm: float | None = None  # tightest circle the car drives at full left (wheel 0), cm. Set: the
+    min_radius_right_cm: float | None = None  # wheel is linear in curvature, full lock = 1 / radius on each side
+    #                                          (None = the wheelbase / max_steer_deg bicycle model above)
+    dead_zone_left: float = 0.0  # wheel points around 50 that do not turn the real car, per side: a requested
+    dead_zone_right: float = 0.0  # turn is sent as 50 +- (dead_zone + rest) (see compensate_dead_zone); 0 = off
+    dead_zone_ramp: float = 2.0  # wheel points of request over which the jump past the dead zone is spread (no chatter)
+    tight_slow_from: float = 0.7  # (only with the radii) the path asks for more than this fraction of the car's
+    #                               tightest curvature: the speed cap goes down towards the turn floor (1.0 = at it)
+    turn_min_speed: float | None = None  # % ; speed floor while following at FULL lock (linear from min_speed when
+    #                                      straight): with the wheels turned the real car crawls (None = min_speed)
+    racing_shift: float = 0.0  # racing line: fraction of half the road width the target may move to the outside of
+    #                            a turn (0 = off; follows the middle line exactly as before)
+    road_width_cm: float = 17.0  # road width used for that bound (K6 measured 17 cm; the detector does not measure it)
+    racing_full_radius_cm: float = 30.0  # path radius at (or below) which the full shift is used (linear from straight)
+    racing_window_cm: float = 15.0  # the path bend is measured on this much path from the target onwards
+
     reacquire_s: float = 0.05  # after a loss a new line must stay at the same place this long (2-3 frames)...
     reacquire_against_s: float = 0.4  # ...or this long if it asks to turn the other way than the search
     #                                  (a blob or a kerb seen after a loss is not followed)
@@ -149,6 +173,17 @@ class ControllerConfig:
             raise ValueError("need reacquire_s, reacquire_against_s, retry_step_s >= 0 and retry_pause_s > 0")
         if not 0 <= self.search_speed <= 100 or not 0 <= self.restart_speed <= 100:
             raise ValueError("search_speed and restart_speed must be in 0..100")
+        for r in (self.min_radius_left_cm, self.min_radius_right_cm):
+            if r is not None and r <= 0:
+                raise ValueError("min_radius_left_cm / min_radius_right_cm must be > 0 (or None)")
+        if not (0 <= self.dead_zone_left < 50 and 0 <= self.dead_zone_right < 50 and self.dead_zone_ramp > 0):
+            raise ValueError("need 0 <= dead_zone_left/right < 50 and dead_zone_ramp > 0")
+        if self.turn_min_speed is not None and not 0 <= self.turn_min_speed <= 100:
+            raise ValueError("turn_min_speed must be in 0..100 (or None)")
+        if not 0 <= self.racing_shift <= 1 or self.road_width_cm <= 0 or self.racing_full_radius_cm <= 0:
+            raise ValueError("need 0 <= racing_shift <= 1, road_width_cm > 0 and racing_full_radius_cm > 0")
+        if self.racing_window_cm <= 0 or not 0 < self.tight_slow_from < 1:
+            raise ValueError("need racing_window_cm > 0 and 0 < tight_slow_from < 1")
 
 
 @dataclass(frozen=True)
@@ -163,10 +198,86 @@ class ControlDebug:
     target: tuple[int, int] | None = None  # target point in the image
     ahead: float = 0.0  # largest angle between the visible path and the car's heading (1 = turn_ahead_full_deg)
     visible_cm: float = 0.0  # how far ahead the line is seen on the floor
+    path_curvature: float = 0.0  # bend of the path from the target on, 1/cm (+ = right); only with racing / radii
+    racing_cm: float = 0.0  # racing line: how far the target was moved sideways, cm (+ = right)
+    tight: float = 0.0  # asked curvature / tightest curvature of the car on that side (only with the radii)
 
 
 def _clip(v: float, lo: float, hi: float) -> float:
     return lo if v < lo else hi if v > hi else v
+
+
+def compensate_dead_zone(wheel: float, dead_left: float, dead_right: float, ramp: float = 2.0) -> float:
+    """Requested wheel % -> wheel % to send, so that a small request really turns a car with a steering dead zone.
+
+    ``dead_left`` / ``dead_right``: wheel points on each side of 50 that do not turn the real car. A request
+    ``d = wheel - 50`` (|d| >= ``ramp``) is sent as ``50 + sign(d) * (dead + (50 - dead) * |d| / 50)``: just past
+    the dead zone for a small request, unchanged at full lock (0 -> 0, 100 -> 100). Below ``ramp`` points the
+    output goes linearly from 50 to that value, so a request jittering around 50 does not make the wheel jump
+    from side to side. 50 stays exactly 50; the mapping is continuous and increasing. Pure function (tests)."""
+    d = wheel - 50.0
+    if d == 0.0:
+        return 50.0
+    dead = dead_right if d > 0 else dead_left
+    if dead <= 0.0:
+        return wheel
+    a = abs(d)
+    out = dead + (50.0 - dead) * max(a, ramp) / 50.0  # the command at |d| (or at the end of the ramp)
+    if a < ramp:
+        out *= a / ramp
+    return 50.0 + math.copysign(out, d)
+
+
+def _arc_point(pts: list[tuple[float, float]], cum: list[float], s: float) -> tuple[float, float]:
+    """Point of the polyline at arc length ``s`` (clamped to its ends)."""
+    if s <= 0.0:
+        return pts[0]
+    for i in range(1, len(pts)):
+        if cum[i] >= s:
+            seg = cum[i] - cum[i - 1]
+            t = (s - cum[i - 1]) / seg if seg > 0 else 1.0
+            return pts[i - 1][0] + t * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1])
+    return pts[-1]
+
+
+def path_bend(pts: list[tuple[float, float]], start: int, window_cm: float, chunk_cm: float = 3.0) -> float:
+    """Mean signed curvature (1/cm, + = turning right) of the floor path over ``window_cm`` from point ``start``.
+
+    Heading of the first ``chunk_cm`` of the window vs heading of its last ``chunk_cm``, divided by the arc between
+    them (chunks smooth the detector noise). 0 when less than two chunks of path are visible after ``start``."""
+    sub = pts[max(0, start):]
+    if len(sub) < 2:
+        return 0.0
+    cum = [0.0]
+    for p, q in zip(sub, sub[1:]):
+        cum.append(cum[-1] + math.hypot(q[0] - p[0], q[1] - p[1]))
+    end = min(window_cm, cum[-1])
+    if end < 2.0 * chunk_cm:
+        return 0.0
+    a0, a1 = _arc_point(sub, cum, 0.0), _arc_point(sub, cum, chunk_cm)
+    b0, b1 = _arc_point(sub, cum, end - chunk_cm), _arc_point(sub, cum, end)
+    h0 = math.atan2(a1[1] - a0[1], a1[0] - a0[0])
+    h1 = math.atan2(b1[1] - b0[1], b1[0] - b0[0])
+    dh = (h1 - h0 + math.pi) % (2.0 * math.pi) - math.pi
+    return dh / (end - chunk_cm)
+
+
+def racing_shift_cm(bend: float, fraction: float, road_width_cm: float, full_radius_cm: float) -> float:
+    """Size of the racing-line shift, cm, signed like the bend (+ = right turn); the target moves by MINUS this.
+
+    Linear in the bend from 0 (straight) to ``fraction`` x half the road width at a radius of ``full_radius_cm`` or
+    tighter, never more: the target stays well inside the road whatever the detector reports."""
+    return fraction * road_width_cm / 2.0 * _clip(bend * full_radius_cm, -1.0, 1.0)
+
+
+def _normal_right(pts: list[tuple[float, float]], i: int) -> tuple[float, float]:
+    """Unit vector to the right of the path direction at point i (floor coordinates: forward, right)."""
+    a, b = pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]
+    df, dr = b[0] - a[0], b[1] - a[1]
+    n = math.hypot(df, dr)
+    if n < 1e-9:
+        return 0.0, 1.0
+    return -dr / n, df / n
 
 
 def _point_at_distance(pts: list[tuple[float, float]], dist: float) -> tuple[tuple[float, float], int]:
@@ -252,7 +363,7 @@ class LaneController:
             if self.state == FOLLOW and self._ref_t is not None and timestamp - self._ref_t < cfg.jump_hold_s:
                 self._steer_towards(self._last_raw, dt)
                 self.debug = ControlDebug(HOLD, raw_wheel=self._last_raw)
-                return Command(int(round(_clip(self._wheel, 0, 100))), int(round(_clip(self._speed, 0, 100))))
+                return self._command()
         if steer is not None:
             if self._seen_since is None:
                 self._seen_since = timestamp
@@ -260,7 +371,40 @@ class LaneController:
         else:
             self._seen_since = None
             self._lost(timestamp, dt)
-        return Command(int(round(_clip(self._wheel, 0, 100))), int(round(_clip(self._speed, 0, 100))))
+        return self._command()
+
+    def _command(self) -> Command:
+        """The Command of the current wheel and speed; the dead-zone compensation (if any) is applied here only,
+        so smoothing, the rate limit and the pose prediction all work on the requested (linear) wheel."""
+        cfg = self.config
+        wheel = self._wheel
+        if cfg.dead_zone_left > 0 or cfg.dead_zone_right > 0:
+            wheel = _clip(compensate_dead_zone(wheel, cfg.dead_zone_left, cfg.dead_zone_right, cfg.dead_zone_ramp),
+                          cfg.wheel_min, cfg.wheel_max)
+        return Command(int(round(_clip(wheel, 0, 100))), int(round(_clip(self._speed, 0, 100))))
+
+    # ------------------------------------------------------------------ steering model
+    def _max_curvature(self, side: float) -> float | None:
+        """Tightest curvature (1/cm) of the car on that side (side < 0 = left), or None without measured radii."""
+        r = self.config.min_radius_left_cm if side < 0 else self.config.min_radius_right_cm
+        return None if r is None else 1.0 / r
+
+    def _curvature_to_wheel(self, curvature: float) -> float:
+        """Wheel % (unclamped by wheel_min/max) that drives this curvature (1/cm, + = right)."""
+        cfg = self.config
+        kmax = self._max_curvature(curvature)
+        if kmax is not None:  # measured car: linear in curvature, full lock = 1 / min radius (clamped at full lock)
+            return 50.0 + math.copysign(50.0 * min(abs(curvature) / kmax, 1.0), curvature)
+        angle = math.atan(cfg.wheelbase_cm * curvature)  # bicycle model: steering angle for that circle
+        return 50.0 + 50.0 * math.degrees(angle) / cfg.max_steer_deg
+
+    def _wheel_to_curvature(self, wheel: float) -> float:
+        """Curvature (1/cm, + = right) the car drives with this (requested, linear) wheel %."""
+        cfg = self.config
+        kmax = self._max_curvature(wheel - 50.0)
+        if kmax is not None:
+            return (wheel - 50.0) / 50.0 * kmax
+        return math.tan(math.radians((wheel - 50.0) / 50.0 * cfg.max_steer_deg)) / cfg.wheelbase_cm
 
     # ------------------------------------------------------------------ line seen
     def _is_jump(self, raw: float, offset: float, t: float) -> bool:
@@ -312,7 +456,7 @@ class LaneController:
         if seen_for >= cfg.search_reset_s or restarting:
             self._lost_since = None  # the line is back for good: a new loss starts a fresh search
 
-        raw, e, heading, bend, target, ahead, visible = steer
+        raw, e, heading, bend, target, ahead, visible, path_k, racing = steer
         self._last_raw = raw
         if seen_for >= cfg.search_reset_s or self._side == 0:
             # Where the line is going: searched there if it is lost (0 = straight on: no turn). Only a line
@@ -327,13 +471,25 @@ class LaneController:
         cap = self.max_speed
         if cap > cfg.ahead_max_speed:  # a turn is coming: come down towards the safe speed before it
             cap -= ahead * (cap - cfg.ahead_max_speed)
-        target_speed = max(cap * factor, min(cfg.min_speed, self.max_speed))  # never below min_speed while following
+        floor = cfg.min_speed
+        if cfg.turn_min_speed is not None:  # wheels turned: the real car needs more throttle to keep moving
+            floor += (cfg.turn_min_speed - cfg.min_speed) * min(turn, 1.0)
+        floor = min(floor, self.max_speed)
+        # Measured steering limits: the path asks for (nearly) the tightest circle of the car on that side, or more.
+        # The car cannot do better at any speed, but every cm driven during the lag and the servo travel is lost:
+        # come down towards the turn floor before the wheel is at full lock.
+        kmax = self._max_curvature(heading if abs(heading) >= abs(path_k) else path_k)
+        tight = 0.0 if kmax is None else max(abs(heading), abs(path_k)) / kmax
+        if tight > cfg.tight_slow_from and cap > floor:
+            cap -= min((tight - cfg.tight_slow_from) / (1.0 - cfg.tight_slow_from), 1.0) * (cap - floor)
+        target_speed = max(cap * factor, floor)  # never below the floor (min_speed, more in turns) while following
         if restarting:
             self._speed = min(cfg.restart_speed, target_speed)  # restart from a low speed, then ramp up
         accel = cfg.accel if cfg.accel_turning is None or ahead < 0.5 else cfg.accel_turning
         self._ramp_speed(target_speed, dt, accel)
         self.debug = ControlDebug(FOLLOW, e, heading, bend, raw, (int(round(target[0])), int(round(target[1]))),
-                                  ahead=ahead, visible_cm=visible)
+                                  ahead=ahead, visible_cm=visible, path_curvature=path_k, racing_cm=racing,
+                                  tight=tight)
 
     def _steering(
         self, est: LaneEstimate, width: int, height: int
@@ -362,22 +518,38 @@ class LaneController:
                 return None
         (fwd, right), k = _point_at_distance(aim, look)
         target = pixels[min(k, len(pixels) - 1)]
+        centre_right = right  # the jump check always uses the middle line, never the racing line
+        path_k, racing = 0.0, 0.0
+        radii = cfg.min_radius_left_cm is not None or cfg.min_radius_right_cm is not None
+        if cfg.racing_shift > 0 or radii:
+            far_k = path_bend(aim, max(0, k - 1), cfg.racing_window_cm)  # bend from the target on
+            near_k = path_bend(aim[: k + 1], 0, cfg.racing_window_cm)  # bend between the car and the target
+            path_k = far_k if abs(far_k) >= abs(near_k) else near_k
+            if cfg.racing_shift > 0:
+                # Racing line: OUTSIDE before the bend, INSIDE at the apex. A bend beyond the target pushes the target
+                # towards the outside (left for a right turn); a bend between the car and the target (the car is in
+                # it) pulls it towards the inside. Approach: only the far bend -> wide entry. Apex/exit: only the near
+                # bend (the far path is straight or out of sight) -> aim at the inside, against the drift of a car
+                # at full lock. In a long bend both cancel: the middle line. Always within racing_shift x half road.
+                size = cfg.racing_shift * cfg.road_width_cm / 2.0
+                racing = _clip(racing_shift_cm(near_k, cfg.racing_shift, cfg.road_width_cm, cfg.racing_full_radius_cm)
+                               - racing_shift_cm(far_k, cfg.racing_shift, cfg.road_width_cm, cfg.racing_full_radius_cm),
+                               -size, size)
+                nf, nr = _normal_right(aim, k)
+                fwd, right = fwd + racing * nf, right + racing * nr
         curvature = 2.0 * right / max(fwd * fwd + right * right, 1e-6)  # circle through the car and the target
-        angle = math.atan(cfg.wheelbase_cm * curvature)  # bicycle model: steering angle for that circle
-        raw = _clip(50.0 + 50.0 * math.degrees(angle) / cfg.max_steer_deg, cfg.wheel_min, cfg.wheel_max)
+        raw = _clip(self._curvature_to_wheel(curvature), cfg.wheel_min, cfg.wheel_max)
         if abs(raw - 50.0) < cfg.deadband:
             raw = 50.0
         bend = _clip(abs(_direction(pixels[0], pixels[min(1, len(pixels) - 1)])
                          - _direction(pixels[max(0, len(pixels) - 2)], pixels[-1])) / (math.pi / 2), 0.0, 1.0)
         ahead = _clip(_max_angle(ground) / math.radians(cfg.turn_ahead_full_deg), 0.0, 1.0)
         visible = max(math.hypot(*g) for g in ground)
-        return raw, right, curvature, bend, target, ahead, visible
+        return raw, centre_right, curvature, bend, target, ahead, visible, path_k, racing
 
     def _from_predicted_pose(self, ground: list[tuple[float, float]], dist: float) -> list[tuple[float, float]]:
         """Path points seen from where the car will be after driving ``dist`` cm on its current wheel."""
-        cfg = self.config
-        angle = math.radians((self._wheel - 50.0) / 50.0 * cfg.max_steer_deg)
-        k = math.tan(angle) / cfg.wheelbase_cm  # curvature driven now (+ = right)
+        k = self._wheel_to_curvature(self._wheel)  # curvature driven now (+ = right)
         th = k * dist
         if abs(k) < 1e-6:
             pf, pr = dist, 0.0

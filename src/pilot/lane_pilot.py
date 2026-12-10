@@ -33,6 +33,15 @@ REAL_CAR_CONTROL = dict(
     turn_ahead_full_deg=45.0,  # ...i.e. some part of the visible path points 45 degrees away from the car
     accel=30.0,  # % per second (was 60: 20 -> 79 % on a 1.3 s straight in run 6)
     accel_turning=20.0,  # % per second while a curve is visible ahead
+    # Steering and turns of the real car (2026-12-10, filmed from above, about +-30 %; see controller_notes.md
+    # "Real steering, 2026-12-10"):
+    min_radius_left_cm=20.0,  # full left (0x40): tightest circle about 20 cm radius
+    min_radius_right_cm=14.0,  # full right (0xC0): about 14 cm (the car turns better to the right)
+    dead_zone_left=10.0,  # 25 % (0x60) turns only on a ~55 cm radius: about 10 wheel points do nothing
+    dead_zone_right=10.0,  # not measured on the right: same value assumed
+    turn_min_speed=26.0,  # % at full lock = 0x93 with --throttle-max 0xA0 (0x90 with 0x96): below, the turning car crawls
+    racing_shift=0.0,  # racing line OFF: no gain in the simulator (controller_notes.md); 0.5 = the value to try on the car
+    road_width_cm=13.0,  # our tight track: road 12.5-16 cm (K6: 17 cm); only used by the racing line
 )
 
 

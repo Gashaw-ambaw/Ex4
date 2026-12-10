@@ -287,6 +287,107 @@ Limits: the speed in cm/s of the real car per % was not measured (floor odometry
 was too noisy); `ahead_max_speed` is a % of the throttle range, so with a higher `--throttle-max`
 (0xB0) it should be lowered (~25) to keep the same real speed in curves.
 
+## Real steering, 2026-12-10: radii, dead zone, turn speed floor, racing line (real-car profile)
+
+**Measurements** (2026-12-10, car filmed from above on the 70×100 cm sheet, `run.py probe` at throttle 0x93
+for 3 s, about ±30 %): full left (0x40) turns on a ~20 cm radius, full right (0xC0) on ~14 cm; 25 % (0x60)
+only on ~55 cm (a large dead zone around the centre, worse to the left). With the wheels turned the car
+crawls: ~3 cm/s at 0x93, 2-3 cm/s at 0x90. Races 7 and 9 (tight track: middle-line radii 9-13 cm, road
+12.5-16 cm) spent 6-11 s at full lock while drifting out. Before this change the controller turned a
+curvature into a wheel % with the bicycle model (wheelbase 6 cm, 30°: full lock = 10.4 cm radius), so it
+asked for about half the lock the real car needs (e.g. a 20 cm bend → wheel 78 instead of 0/100).
+
+**Four options in `ControllerConfig`, all off by default** (defaults and the stock simulator unchanged:
+same commands, frame for frame, as before on races 5 and 9 with the defaults and with the old profile).
+`REAL_CAR_CONTROL` / `real_car_config(camera)` (`lane_pilot.py`) turn them on:
+
+| # | Option | Parameters (profile value) | What it does |
+|---|---|---|---|
+| 1 | Measured steering limits | `min_radius_left_cm` (20), `min_radius_right_cm` (14), `tight_slow_from` (0.7) | The wheel is linear in curvature with full lock = 1/radius on each side (pure pursuit asks for a curvature; it is now turned into the wheel the real car needs, clamped at full lock). `tight` = asked curvature (or the path bend ahead, whichever is larger) / the car's tightest curvature on that side; above 0.7 the speed cap goes down towards the turn floor (at 1.0 it is the floor): the car slows before the wheel saturates. |
+| 2 | Dead-zone compensation | `dead_zone_left` (10), `dead_zone_right` (10, not measured: same as left), `dead_zone_ramp` (2) | `compensate_dead_zone(wheel, left, right, ramp)`, a pure function applied only to the Command sent: a request `d = wheel − 50` is sent as `50 ± (dead + (50 − dead)·|d|/50)`. 50 stays exactly 50, 0 and 100 are unchanged; under `ramp` points the output ramps from 50 (no left/right chatter around straight). Smoothing, the rate limit and the pose prediction work on the requested wheel. 10 points from the 25 % measurement: if the curvature is linear past the dead zone, 1/55 cm at 25 % and 1/20 cm at full lock give a dead zone of 0.21 × 50 ≈ 11 points. |
+| 3 | Turn speed floor | `turn_min_speed` (26 %) | Speed floor while following = `min_speed + (turn_min_speed − min_speed) × lock` (lock = \|wheel − 50\|/50, requested wheel): 20 % straight, 26 % at full lock. Still never above the speed cap (web app). |
+| 4 | Racing line | `racing_shift` (**0 = off** in the profile; 0.5 to try), `road_width_cm` (13), `racing_full_radius_cm` (30), `racing_window_cm` (15) | `path_bend` = mean signed curvature of the floor path over up to 15 cm (heading of the first 3 cm vs the last 3 cm). Two bends: *far* = from the target point on, *near* = between the car and the target. The target moves sideways (normal to the path) by `S(near) − S(far)`, `S(k) = racing_shift × road_width/2 × clip(k × 30 cm, −1, 1)`, clipped to ±`racing_shift × road_width/2` (3.25 cm at 0.5 and 13 cm). Approach (only the far bend): towards the **outside** (wide entry). Apex/exit (only the near bend, the rest straight or out of sight): towards the **inside**. Long bend (both): the middle line. The jump check keeps using the middle line, so the shift never looks like a jump. The detector does not measure the road width: the bound comes from `road_width_cm`, not from the image. |
+
+**Speed % → throttle byte** (`speed_to_byte` in `src/world/car.py`: 0 = 0x80, 1-100 % linear from 0x8E to
+`--throttle-max`, rounded):
+
+| `--throttle-max` | 20 % | 26 % | 30 % | 40 % | 45 % | 57 % |
+|---|---|---|---|---|---|---|
+| 0x96 (default) | 0x90 | 0x90 | 0x90 | 0x91 | 0x92 | 0x93 |
+| 0xA0 (races 6-9) | 0x91 | **0x93** | 0x93 | 0x95 | 0x96 | 0x98 |
+
+`turn_min_speed` 26 % is 0x93 with 0xA0 (the races of 2026-12-10). With `--throttle-max 0x96` the same byte
+needs 57 %: set `turn_min_speed` to 57 then. Smallest % that sends a given byte:
+`ceil(1 + 99 × (byte − 0x8E − 0.5) / (max − 0x8E))` (0x93 with 0xA0: 25.75 → 26; with 0x96: 56.7 → 57).
+
+**Simulator benchmark** (2026-12-10, MEASURED in the simulator; scratch scripts, not committed:
+`outputs/real_steer/bench.py`, `final.sh`, results `f*.txt`). The simulator car cannot be given these limits
+from outside: `SimParams` has one symmetric `max_steer_deg`, no dead zone and no speed loss in turns. So
+`bench.py` replaces `Vehicle.step` **in the scratch process only** (`src/world` is not changed) with a
+"measured car": 250 ms delay, speed lag 0.3 s up / 0.6 s down (no brake), servo 300 points/s, dead zone 22 % of
+the half range, full lock 1/20 cm left and 1/14 cm right, speed loss `0.12 × lock` (crawling in turns; ESTIMATE).
+Tracks: K6 (official 15 checkpoints), "peanut" (our home track: radii 12-14 cm, road 13 cm) and "hand" (wobbly
+hand-drawn peanuts, road 10-16 cm, one per seed). 60 s per run; clean = at least one lap and 0 departures
+(rear-axle point off the road). "old profile" = `REAL_CAR_CONTROL` before this change, "new profile" = now
+(racing line off), "+ racing" = new profile with `racing_shift` 0.5.
+
+| Car | Track, max speed, seeds | Default | Old profile | New profile | New + racing |
+|---|---|---|---|---|---|
+| measured | peanut, 40 % and 100 %, 1-3 | 0/3, 0/3 (6-7 departures) | 0/3, 0/3 (3 departures) | **3/3, 3/3** (22.5 s laps) | 3/3, 3/3 (22.4 s) |
+| measured | hand, 100 %, 1-8 | 0/8 (off road 328 s in total) | 1/8 (107 s) | **5/8** (65 s, laps 21.9 s) | 5/8 (106 s) |
+| measured | K6, 40 % / 100 %, 1-5 | 0/5 / 0/5 (off road 174 / 192 s) | 0/5 / 0/5 (176 / 174 s) | 0/5 / 0/5 (84 / 99 s) | 0/5 / 0/5 (94 / 139 s) |
+| radii 30 % larger (26/18 cm) | peanut / hand, 100 % | - | 0/3 / 0/8 | 0/3 / 0/8 (off road 27 / 169 s vs 73 / 269 s) | 0/3 / 0/8 |
+| radii 30 % smaller (14/10 cm) | peanut / hand, 100 % | - | 3/3 (22.6 s) / 4/8 | 3/3 (19.6 s, 3 laps) / **6/8** | - |
+| measured, no dead zone | hand, 100 % | - | 3/8 | **7/8** | - |
+| stock simulator | K6, 20 % / 40 %, 1-5 | 5/5 (43.2 s) / 5/5 (34.0 s) | 5/5 / 5/5 | **1/5 / 0/5** | - |
+| stock simulator | peanut, 40 % / 100 %, 1-3 | 3/3 / 3/3 | 3/3 / 3/3 | 3/3 / 3/3 | - |
+
+Which option does the work (measured car, peanut, 100 %, seeds 1-3, old profile + one option): radii 3/3
+(30.2 s), dead zone 3/3 (28.1 s), radii + dead zone 3/3 (30.6 s), turn floor alone 0/3 (6 departures: faster
+but still under-steering), racing line alone 0/3 (1-2 departures). All together: 3/3 in 22.5 s.
+
+Reading:
+- On the measured car the new profile is the only one with clean laps on the tight tracks, and it is also
+  better when the car turns 30 % better than measured or has no dead zone (so it does not depend on the exact
+  numbers in that direction). When the car turns 30 % worse, no profile is clean (the bends are tighter than
+  the car), but the new one is off the road for less than half the time.
+- **K6 with the measured car is not drivable by any variant**: its first left corner needs less than 20 cm of
+  radius and is seen only ~25 cm ahead. If the lecturer's track has bends of 0.75-0.9 × road width (13-15 cm
+  for a 17 cm road), left bends are at the limit of this car: measure the left radius again on the car.
+- **On the stock simulator the new profile is worse on K6** (over-steering, |Δwheel| per frame 3.7-4.0 vs
+  1.25). That car turns on 7.8 cm (4.5 cm / tan 30°), 2.6 times tighter than the radii of the profile. Ablation
+  (40 %): radii alone 2/5, radii + dead zone 1/5, dead zone alone 5/5, floor alone 5/5. With the stock car's
+  real radius (7.8 cm both sides, no dead zone) the same profile gives 4/5 and 4/5, |Δwheel| ~1. So the radii
+  must match the car: the profile is for the real car only (as before), never for the stock simulator.
+- **Racing line: no gain in 3 attempts**, kept in the code (opt-in, tested) but off in the profile.
+  1. Outside of the bend beyond the target only: peanut 5/5 but 2.4 s per lap slower; nothing on K6.
+  2. The same, also measured inside the corner: the car stayed wide in bends it could hardly make (peanut 0/3).
+  3. Outside before / inside at the apex (the code now): equal clean laps everywhere, more time off road on the
+     hand tracks (106 vs 65 s).
+  The bends of our tracks are long (≥ 180°) and seen only ~25 cm ahead, so there is little room to enter wide.
+  To try it on the car: `racing_shift=0.5` in `REAL_CAR_CONTROL`.
+- `dead_zone_ramp` 5 instead of 2: no change (hand 5/8; stock K6 1/5).
+
+**Open-loop replay** of the real races (camera pitch −2.3°, `--speed 100`; the filmed car does not react):
+
+| Race | Profile | Full-lock frames | Wheel 1-9 points from 50 | Mean speed % at \|wheel − 50\| ≥ 40 |
+|---|---|---|---|---|
+| essai9 (tight track, 1587 frames) | old | 961 | 181 | 18.8 |
+| essai9 | new | 1208 | 15 | 22.4 |
+| essai5 (peanut, 1581 frames) | old | 185 | 115 | 20.0 |
+| essai5 | new | 973 | 20 | 25.9 |
+
+The new profile turns earlier and harder (the old mapping asked for about half the lock the car needs), almost
+never sends a wheel inside the dead zone, and keeps more throttle at full lock.
+
+**Time (D8, < 50 ms):** essai9, 800 frames at 1280×720, MacBook, alone: `LanePilot.process` 2.0 ms mean, 2.2 ms
+p95, 3.0 ms max; the controller part 0.03 ms (0.025 ms before).
+
+**Defaults unchanged:** with `ControllerConfig()` and with the old profile values, the commands are the same as
+before the change on every frame of essai5 and essai9 (3168 frames, `outputs/real_steer/same_as_head.py`); the
+stock K6 bench gives the same numbers as in [benchmark](../benchmark.md) (5/5, 43.2 s at 20 %, 34.0 s at 40 %).
+Tests: `tests/pilot/test_real_steering.py`.
+
 ## Limits
 
 - **The detector decides most failures now.** With the true dashes of the mat given to the same
