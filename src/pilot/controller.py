@@ -25,6 +25,13 @@ KISS pure pursuit on the floor (the textbook path follower for car-like robots):
   is turned, when the path bends ahead (curvature) and when the detection is not sure (confidence);
   never below ``min_speed`` while following, never negative (R15). Speeding up is gradual, slowing
   down is fast.
+* **Slowing down early (2026-12-10, real car).** The real car has no brake (speed 0 only coasts), about
+  0.25 s between an image and its effect, and sees the line only ~25-35 cm ahead. So the speed also looks
+  at the WHOLE visible path: when some part of it points far from the car's heading (a curve is coming),
+  the speed is brought down towards ``ahead_max_speed`` before the car gets there, and it may not grow
+  faster than ``accel_turning``. With ``predict_pose`` the latency is compensated by aiming from where
+  the car will be after ``latency_s`` (it keeps its wheel meanwhile). All off by default (the simulated
+  car brakes at once); ``REAL_CAR_CONTROL`` in ``lane_pilot.py`` holds the real-car values.
 * **Line lost (2026-12-09, after the first real races).** FOLLOW -> SEARCH -> STOPPED <-> RETRY.
   The controller remembers on which side the line was going (sign of the last steering; straight on
   when the wheel was near 50). When the line is lost it SEARCHes: wheel turned clearly towards that
@@ -66,6 +73,9 @@ class ControllerConfig:
     #                            (sim sweep: 8 / 10 / 12 / 15 / 20 cm; 20 turns too late in the hairpins)
     latency_s: float = 0.10  # measured end-to-end latency (frame captured -> command applied), seconds:
     #                          the car keeps moving during the lag, so the target is that much further ahead
+    predict_pose: bool = False  # True: compensate latency_s by predicting where the car will be (it keeps
+    #                            driving the current wheel for latency_s) and aiming from there, instead of
+    #                            only aiming further ahead
     max_range_cm: float = 60.0  # floor points further than this are ignored (too few pixels per cm there)
     camera_center: float = 0.5  # image column (fraction of width) of the camera axis: the car drives
     #                             ON the dashed line (D1). Only change it to correct an off-centre camera.
@@ -89,8 +99,16 @@ class ControllerConfig:
     min_speed: float = 20.0  # % ; slowest speed while following the line (the car must keep moving)
     k_steer_slow: float = 0.6  # speed reduction per unit of |wheel - 50| / 50
     k_curve_slow: float = 0.4  # speed reduction per unit of path bend ahead (90 degrees = 1)
+    # Slow down EARLY (2026-12-10, real car: no brake, ~0.25 s lag, line seen only ~25-35 cm ahead): look at the
+    # whole visible path on the floor, not only at the target point. Off by default (the simulated car brakes at
+    # once); see REAL_CAR_CONTROL in lane_pilot.py for the values used on the real car.
+    ahead_max_speed: float = 100.0  # % ; speed cap when some part of the visible path turns turn_ahead_full_deg
+    turn_ahead_full_deg: float = 60.0  # away from the car's heading (linear from max_speed when it runs straight
+    #                                    ahead). An absolute cap: a low max_speed is not slowed down any further
     low_confidence_speed: float = 0.6  # speed factor when confidence -> 0 (1.0 at full confidence)
     accel: float = 60.0  # max speed increase, % per second (gradual start)
+    accel_turning: float | None = None  # % per second while the path ahead turns (more than half of
+    #                                     turn_ahead_full_deg): no speeding up just before a curve (None = accel)
     decel: float = 250.0  # max speed decrease, % per second (slowing down is allowed to be fast)
 
     reacquire_s: float = 0.05  # after a loss a new line must stay at the same place this long (2-3 frames)...
@@ -143,6 +161,8 @@ class ControlDebug:
     bend: float = 0.0  # how sharply the line bends further ahead (0 = straight, 1 = tightest turn)
     raw_wheel: float = 50.0  # wheel before smoothing / rate limit
     target: tuple[int, int] | None = None  # target point in the image
+    ahead: float = 0.0  # largest angle between the visible path and the car's heading (1 = turn_ahead_full_deg)
+    visible_cm: float = 0.0  # how far ahead the line is seen on the floor
 
 
 def _clip(v: float, lo: float, hi: float) -> float:
@@ -167,6 +187,20 @@ def _direction(p: tuple[float, float], q: tuple[float, float]) -> float:
     if dx == 0 and dy == 0:
         return 0.0
     return math.atan2(dx, -dy)
+
+
+def _max_angle(ground: list[tuple[float, float]], step_cm: float = 3.0) -> float:
+    """Largest angle (radians) between a piece of the floor path and the car's heading.
+
+    The path is cut into pieces of at least ``step_cm`` (single far points are noisy). 0 = the line runs straight
+    ahead of the car; about 90 degrees = it turns sharply ahead, or the car points far away from it."""
+    best, anchor = 0.0, ground[0]
+    for p in ground[1:]:
+        df, dr = p[0] - anchor[0], p[1] - anchor[1]
+        if df * df + dr * dr >= step_cm * step_cm:
+            best = max(best, abs(math.atan2(dr, df)))
+            anchor = p
+    return best
 
 
 class LaneController:
@@ -278,7 +312,7 @@ class LaneController:
         if seen_for >= cfg.search_reset_s or restarting:
             self._lost_since = None  # the line is back for good: a new loss starts a fresh search
 
-        raw, e, heading, bend, target = steer
+        raw, e, heading, bend, target, ahead, visible = steer
         self._last_raw = raw
         if seen_for >= cfg.search_reset_s or self._side == 0:
             # Where the line is going: searched there if it is lost (0 = straight on: no turn). Only a line
@@ -291,16 +325,21 @@ class LaneController:
         conf = _clip(est.confidence, 0.0, 1.0)
         factor *= cfg.low_confidence_speed + (1.0 - cfg.low_confidence_speed) * conf
         cap = self.max_speed
-        target_speed = _clip(cap * factor, min(cfg.min_speed, cap), cap)
+        if cap > cfg.ahead_max_speed:  # a turn is coming: come down towards the safe speed before it
+            cap -= ahead * (cap - cfg.ahead_max_speed)
+        target_speed = max(cap * factor, min(cfg.min_speed, self.max_speed))  # never below min_speed while following
         if restarting:
             self._speed = min(cfg.restart_speed, target_speed)  # restart from a low speed, then ramp up
-        self._ramp_speed(target_speed, dt)
-        self.debug = ControlDebug(FOLLOW, e, heading, bend, raw, (int(round(target[0])), int(round(target[1]))))
+        accel = cfg.accel if cfg.accel_turning is None or ahead < 0.5 else cfg.accel_turning
+        self._ramp_speed(target_speed, dt, accel)
+        self.debug = ControlDebug(FOLLOW, e, heading, bend, raw, (int(round(target[0])), int(round(target[1]))),
+                                  ahead=ahead, visible_cm=visible)
 
     def _steering(
         self, est: LaneEstimate, width: int, height: int
-    ) -> tuple[float, float, float, float, tuple[float, float]] | None:
-        """Pure pursuit on the floor: raw wheel, target offset (cm), curvature (1/cm), bend, target pixel.
+    ) -> tuple | None:
+        """Pure pursuit on the floor: raw wheel, target offset (cm), curvature (1/cm), bend, target pixel,
+        turn ahead (0..1, see :func:`_max_angle`) and how far the line is seen (cm).
 
         None when no point of the path is on the floor closer than ``max_range_cm``."""
         cfg = self.config
@@ -315,7 +354,13 @@ class LaneController:
             return None
         v_cm_s = self._speed / 100.0 * cfg.top_speed_cm_s
         look = cfg.lookahead_cm + cfg.latency_s * v_cm_s
-        (fwd, right), k = _point_at_distance(ground, look)
+        aim = ground
+        if cfg.predict_pose:
+            aim = self._from_predicted_pose(ground, cfg.latency_s * v_cm_s)
+            look = cfg.lookahead_cm
+            if not aim:
+                return None
+        (fwd, right), k = _point_at_distance(aim, look)
         target = pixels[min(k, len(pixels) - 1)]
         curvature = 2.0 * right / max(fwd * fwd + right * right, 1e-6)  # circle through the car and the target
         angle = math.atan(cfg.wheelbase_cm * curvature)  # bicycle model: steering angle for that circle
@@ -324,7 +369,28 @@ class LaneController:
             raw = 50.0
         bend = _clip(abs(_direction(pixels[0], pixels[min(1, len(pixels) - 1)])
                          - _direction(pixels[max(0, len(pixels) - 2)], pixels[-1])) / (math.pi / 2), 0.0, 1.0)
-        return raw, right, curvature, bend, target
+        ahead = _clip(_max_angle(ground) / math.radians(cfg.turn_ahead_full_deg), 0.0, 1.0)
+        visible = max(math.hypot(*g) for g in ground)
+        return raw, right, curvature, bend, target, ahead, visible
+
+    def _from_predicted_pose(self, ground: list[tuple[float, float]], dist: float) -> list[tuple[float, float]]:
+        """Path points seen from where the car will be after driving ``dist`` cm on its current wheel."""
+        cfg = self.config
+        angle = math.radians((self._wheel - 50.0) / 50.0 * cfg.max_steer_deg)
+        k = math.tan(angle) / cfg.wheelbase_cm  # curvature driven now (+ = right)
+        th = k * dist
+        if abs(k) < 1e-6:
+            pf, pr = dist, 0.0
+        else:
+            pf, pr = math.sin(th) / k, (1.0 - math.cos(th)) / k
+        c, s = math.cos(th), math.sin(th)
+        out = []
+        for f, r in ground:
+            df, dr = f - pf, r - pr
+            f2, r2 = df * c + dr * s, -df * s + dr * c
+            if f2 > 0:
+                out.append((f2, r2))
+        return out
 
     def _steer_towards(self, raw: float, dt: float) -> None:
         cfg = self.config
@@ -369,9 +435,9 @@ class LaneController:
             turn = max(cfg.search_turn, abs(self._wheel - 50.0) + cfg.search_push)
             self._steer_towards(_clip(50.0 + self._side * turn, cfg.wheel_min, cfg.wheel_max), dt)
 
-    def _ramp_speed(self, target: float, dt: float) -> None:
+    def _ramp_speed(self, target: float, dt: float, accel: float | None = None) -> None:
         cfg = self.config
         if target > self._speed:
-            self._speed = min(target, self._speed + cfg.accel * dt)
+            self._speed = min(target, self._speed + (cfg.accel if accel is None else accel) * dt)
         else:
             self._speed = max(target, self._speed - cfg.decel * dt)

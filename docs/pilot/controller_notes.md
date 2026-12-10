@@ -21,6 +21,8 @@ WORLD uses: `from src.pilot.lane_pilot import LanePilot` → `reset()`, `process
    projected from the image onto the floor with the camera values fitted on the real K6 video (D37:
    height 3.3 cm, pitch −0.7°, field of view 98.2°, lens K1 0.37), in cm ahead of / to the right of
    the car. It only uses fractions of the image size, so it works for 640×360 and 848×478.
+   The real car uses pitch −2.3° instead (`CAR_CAMERA_PITCH_DEG`, `src/world/car.py`, D40); −0.7° stays
+   for the simulator and the lecturer's videos.
    **Why:** the first version steered in image space (`kp·e + kh·heading`). With the camera 3.3 cm
    above the floor, a line parallel to the car but beside it looks tilted in the image, so the two
    terms cancelled: in the simulator the car drove parallel to the line, about 6 cm beside it, then
@@ -214,6 +216,76 @@ laps before and after (43.0-43.5 s and 39.0-39.5 s). Hand-drawn peanut (scratch 
 seeds 1-8 and 11-40, the same frozen copy of the detector for both): 36/38 runs with 2 laps and no
 off-road frame before and after, same lap times; seed 22 fails in both (the detector follows another
 piece of road), seed 39 cuts a corner in both (14 off-road frames).
+
+## Faster real car, 2026-12-10: slow down before the curve (real-car profile)
+
+Run 6 (2026-12-09, `--throttle-max 0xA0`, `--speed 100`) left the track at 7-7.5 s; run 5 (`0x96`) was
+clean for 60 s. Open-loop replay of run 6 through `LanePilot` (camera pitch −2.3°) reproduces the CSV
+commands within ±2 points, so the commands below are what the car really received.
+
+**Cause** (frames 160-200):
+1. **Too fast on a short straight.** Speed went 20 → 79 % between 5.2 and 6.4 s (accel 60 %/s) on the
+   short straight of the S-bend; at 0xA0, 79 % ≈ 0x9C, far above anything run 5 used in a curve.
+2. **The curve is seen late and the car cannot brake.** The detector sees the line only ~25-35 cm
+   ahead (`visible_cm`, median 32 cm on run 5). The old speed law used the wheel angle and an image
+   "bend", which fell to 0.07-0.17 at 6.7-6.8 s, right before the 12 cm-radius right turn: the speed
+   only came down because the wheel turned (60 % at 6.9 s, 20 % at 7.1 s). Speed 0x80 only coasts.
+3. **Lag.** Cross-correlating the commanded wheel with the camera yaw rate (phase correlation on the
+   top of the image) peaks 8 frames ≈ 0.25 s after the command (run 6; run 5: flat 0.2-0.3 s), more
+   than `latency_s` = 0.10. The wheel reached 90 only at 7.10 s, as the car was already crossing the turn.
+4. The wheel was not rate-limited (raw wheel changed 1-5 points per frame), so the late steering came
+   from the speed and the look-ahead, not from smoothing.
+
+**Changes** (`ControllerConfig`, all off by default so the simulator keeps its numbers):
+- `ahead_max_speed`, `turn_ahead_full_deg`: `ahead` = largest angle between a ≥3 cm piece of the
+  visible floor path and the car's heading, / `turn_ahead_full_deg` (0..1). The speed cap goes from
+  `max_speed` (path straight ahead) down to `ahead_max_speed` (absolute %, so a low cap is unchanged).
+- `accel_turning`: speed-up rate while `ahead` > 0.5. Slowing down stays immediate (`decel` 250 %/s).
+- `predict_pose`: latency compensation by predicting the pose after `latency_s` (current wheel kept)
+  and aiming `lookahead_cm` from there, instead of only adding the lag distance to the look-ahead.
+- `ControlDebug.ahead`, `ControlDebug.visible_cm` for the overlay/CSV.
+
+`REAL_CAR_CONTROL` / `real_car_config(camera)` in `lane_pilot.py`: `latency_s` 0.25, `predict_pose`,
+`ahead_max_speed` 40, `turn_ahead_full_deg` 45, `accel` 30, `accel_turning` 20.
+
+**Why a profile and not new defaults.** In the stock simulator (no inertia, 100 ms delay) the old
+controller is already clean up to 80 % (5/5 laps at 42 s); the early slowdown only costs lap time
+there (e.g. `ahead_max_speed` 40 + latency 0.25: 60 % → 58.8 s, 80 % → 1/5 clean). A "real-like"
+copy of the simulator (test-only patch in `outputs/control_speed/realcar.py`: 250 ms delay, speed lag
+0.3 s up / 0.6 s down = coasting, servo 300 points/s) reproduces run 6: the old controller leaves the
+road at 40, 50 and 60 % (0/5 clean). The real car must use the profile (`run.py`/`race.py`).
+
+**Simulator, snake order, seeds 1-5, 60 s** (clean = full lap, 0 departures, < 60 s):
+
+| Car | Controller | 40 % | 50 % | 60 % | 80 % |
+|---|---|---|---|---|---|
+| stock sim | old (= defaults now) | 0/5 (all laps > 60 s, 0 dep.) | 5/5, 57.5 s | 5/5, 50.1 s | 5/5, 42.0 s |
+| real-like | old | 0/5, departures | 0/5, departures | 0/5, departures | 0/5, departures (4.5 s) |
+| real-like | `latency_s` 0.25 only | 0/5 (> 60 s, 0 dep.) | 4/5, 57.4 s | 2/5, 51.5 s | - |
+| real-like | profile without `accel` 30 (`ahead_max_speed` 40, full 60°) | 0/5 (> 60 s, 0 dep.) | 5/5, 59.5 s | 5/5, 55.1 s | 1/5 |
+| real-like | REAL_CAR_CONTROL | 0/5 (> 60 s, 1 departure) | 0/5 (> 60 s, 0 dep.) | 5/5, 58.2-59.0 s | 3/5, 56.3-56.5 s |
+
+Hand-drawn peanut (real-like car, 40 s, seeds 1-8; clean = ≥ 1 lap and no off-road frame):
+old 25 % 7/8, 40 % 7/8, 60 % 4/8 → profile 6/8, 4/8, 5/8 (15/24 vs 18/24). **Not better on the
+peanut.** The failing seeds change from one variant to the next (seeds 4, 5, 8 at 25/40 %: profile
+without `predict_pose` fails seed 8, `latency_s`+`predict_pose` alone fails 4 and 8, the speed part
+alone fails 5): the departures there follow where the detector loses the line, not the speed. Seed 6
+fails in every variant (detector).
+
+**Open-loop replay of run 6 with the profile** (the filmed car does not react, so this only shows the
+commands): max speed 79 % at 6.43 s → 47 % at 6.33 s; speed at 6.43 s 79 → 37 %, at 6.90 s
+60 → 31 %; speed ≤ 40 % from 7.00 s → 6.37 s (0.63 s earlier); wheel ≥ 50 (turning right) at
+6.50 → 6.37 s, ≥ 70 at 6.77 → 6.70 s, ≥ 90 at 7.10 → 7.03 s. Run 5: mean speed 36 → 22 % (the peanut
+always shows a curve, so the car mostly drives at `ahead_max_speed` × wheel factor; with 0xA0 that is
+about the throttle run 5 used, 0x91-0x93).
+
+Scripts (not committed, `outputs/` is ignored): `outputs/control_speed/replay.py` (open loop),
+`latency.py`, `pb2.py` (snake bench, `REAL=` real-like car, `OLD=1` frozen old controller),
+`peanut_bench.py`, `trace.py`.
+
+Limits: the speed in cm/s of the real car per % was not measured (floor odometry on the white sheet
+was too noisy); `ahead_max_speed` is a % of the throttle range, so with a higher `--throttle-max`
+(0xB0) it should be lowered (~25) to keep the same real speed in curves.
 
 ## Limits
 

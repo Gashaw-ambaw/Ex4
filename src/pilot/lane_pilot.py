@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from src.common import Frame, Pilot, PilotOutput
 from src.pilot.controller import ControllerConfig, LaneController
+from src.pilot.ground import CameraModel
 from src.pilot.lane_detector import LaneDetector, LaneDetectorConfig, LaneEstimate
 
 
@@ -19,6 +20,28 @@ class LanePilotConfig:
 
     detector: LaneDetectorConfig = field(default_factory=LaneDetectorConfig)
     controller: ControllerConfig = field(default_factory=ControllerConfig)
+
+
+# Controller values for the REAL car (2026-12-10, see docs/pilot/controller_notes.md "Faster real car"):
+# no brake (it coasts), ~0.25 s from image to effect, the line seen only ~25-35 cm ahead. In curves the
+# speed is brought down to <= 40 % of the throttle range before the curve; speeding up is gentler. The
+# simulator keeps the defaults (its car brakes at once and lags 0.1 s): there these values cost lap time.
+REAL_CAR_CONTROL = dict(
+    latency_s=0.25,  # measured on the 2026-12-09 races (command -> camera turning), 0.2-0.3 s
+    predict_pose=True,  # aim from where the car will be after latency_s
+    ahead_max_speed=40.0,  # % ; speed cap when a curve is visible ahead...
+    turn_ahead_full_deg=45.0,  # ...i.e. some part of the visible path points 45 degrees away from the car
+    accel=30.0,  # % per second (was 60: 20 -> 79 % on a 1.3 s straight in run 6)
+    accel_turning=20.0,  # % per second while a curve is visible ahead
+)
+
+
+def real_car_config(camera: CameraModel) -> LanePilotConfig:
+    """LanePilotConfig for the real car: its camera (detector + controller) and REAL_CAR_CONTROL."""
+    return LanePilotConfig(
+        detector=LaneDetectorConfig(camera=camera),
+        controller=ControllerConfig(camera=camera, **REAL_CAR_CONTROL),
+    )
 
 
 class LanePilot(Pilot):
