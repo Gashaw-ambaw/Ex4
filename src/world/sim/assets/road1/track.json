@@ -1,0 +1,16 @@
+{
+ "start_pose": [
+  114.8,
+  91.9,
+  -1.579
+ ],
+ "start_strip_cm": [
+  105.3,
+  124.3,
+  85.4,
+  98.4
+ ],
+ "cm_per_photo_px": 0.1118,
+ "road_width_cm": 17.0,
+ "note": "sizes are ESTIMATE: from the K6 road width or from a sheet width measured by hand, not with a ruler"
+}
