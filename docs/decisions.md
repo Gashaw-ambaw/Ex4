@@ -94,5 +94,9 @@ Why: without video the car drives blind on its last command. We first chose 0.3 
 stopped after 8.4 s with the car on the road, because the WiFi stream jumped for a moment (MEASURED by A, one run). So 1.0 s
 (A's suggestion); the price is up to 1 s of blind driving. The first frame is slower because the RTSP stream is still starting.
 
+## D42 — The simulator loads more than one track, built from a photo
+`Track(params, name)` loads `assets/<name>/`; K6 stays the default. `python -m src.world.sim.tools.build_track PHOTO NAME [SHEET_WIDTH_CM]` builds road, checkpoints and start from a photo. Tracks: road1 (lecturer's sheet, road 9.7 cm), road2 (lecturer's, road 17 cm), track1 (A's hand-drawn copy of road1, road 13.8 cm). All sizes are ESTIMATE.
+Why: no ruler measurement of the lecturer's tracks exists yet. road1 and track1 use a sheet width of 70 cm (A, from a photo); road2 uses the K6 road width (17 cm). The simulator car turns at 7.8 cm radius (30 deg, wheelbase 4.5 cm, ESTIMATE), A measured 14 cm right and 20 cm left on the real car, so a clean lap on a tight track is optimistic.
+
 ---
 The earlier, longer version (with the proposals that were not agreed) is in git history: commit `30ee9a6`.

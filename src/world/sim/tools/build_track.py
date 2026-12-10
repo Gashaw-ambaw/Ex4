@@ -21,6 +21,8 @@ CHECKPOINT_SPACING_CM = 30.0  # K6 has 15 points on a lap of about 450 cm (ESTIM
 START_STRIP_ALONG_CM = 13.0  # K6: the checkered strip is 13 cm long along the road
 START_STRIP_EXTRA_CM = 2.0  # and a little wider than the road
 MIN_DASH_AREA_PX = 2  # the thinnest dashes of the blue track are only 2-7 px in area
+FAINT_INK_DIFF = 60  # gray levels darker than the paper around: the faint line of track1 is 75-85 darker (MEASURED on its photo)
+SEAL_STEPS = 4  # how many times the gap sealing may grow when the road leaks to the photo edge
 CLOSE_FRACTION = 0.15  # closing kernel as a part of the road width: about 2.5 cm of 17 cm (ESTIMATE, a pen line is about 1 cm)
 MAX_DASH_AREA_FRACTION = 0.0008  # a dash is a small piece of ink: below this part of the photo area (about 1400 px on 1125 x 1600)
 
@@ -30,21 +32,15 @@ def odd(n: float) -> int:
     return n if n % 2 else n + 1
 
 
-def find_road(photo: np.ndarray) -> tuple[np.ndarray, list[tuple[float, float]]]:
-    """Returns (road mask, dash centres in pixels). Road = the white area between the two lines, found as the white
-    area that the dashes are in, after the small gaps in the hand-drawn lines are sealed."""
-    h, w = photo.shape[:2]
-    gray = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)
-    sat = cv2.cvtColor(photo, cv2.COLOR_BGR2HSV)[..., 1]
-    ink = ((gray < 140) | ((sat > 45) & (gray < 235))).astype(np.uint8)  # dark lines, or blue ink
-    k = odd(max(9, 0.0095 * max(h, w)))  # seals gaps up to about k - 1 px in the lines (hand drawing)
-    kernel = np.ones((k, k), np.uint8)
-    free = (1 - cv2.dilate(ink, kernel)).astype(np.uint8)
-    _, free_lab = cv2.connectedComponents(free, connectivity=4)
+def touches_edge(mask: np.ndarray) -> bool:
+    return bool(np.concatenate([mask[0], mask[-1], mask[:, 0], mask[:, -1]]).any())
 
-    n, ink_lab, stats, centres = cv2.connectedComponentsWithStats(ink, connectivity=8)
-    small = [i for i in range(1, n) if MIN_DASH_AREA_PX <= stats[i, 4] < MAX_DASH_AREA_FRACTION * h * w]
-    votes: dict[int, int] = {}  # which white area is next to most small pieces of ink: that is the road
+
+def find_region(ink: np.ndarray, kernel: np.ndarray, small: list[int], centres: np.ndarray) -> np.ndarray:
+    """The white area (with the sealing margin given back) that most small pieces of ink (the dashes) are next to."""
+    k = kernel.shape[0]
+    _, free_lab = cv2.connectedComponents((1 - cv2.dilate(ink, kernel)).astype(np.uint8), connectivity=4)
+    votes: dict[int, int] = {}
     for i in small:
         cx, cy = int(centres[i][0]), int(centres[i][1])
         for v in np.unique(free_lab[max(cy - k * 2, 0):cy + k * 2, max(cx - k * 2, 0):cx + k * 2]):
@@ -52,8 +48,70 @@ def find_road(photo: np.ndarray) -> tuple[np.ndarray, list[tuple[float, float]]]
                 votes[v] = votes.get(v, 0) + 1
     if not votes:
         raise ValueError("no dashes found in the photo: the road is found by its dashed middle line")
-    road_region = (free_lab == max(votes, key=votes.get)).astype(np.uint8)
-    road_region = cv2.dilate(road_region, kernel)  # give back the margin the sealing took
+    return cv2.dilate((free_lab == max(votes, key=votes.get)).astype(np.uint8), kernel)
+
+
+def make_ink(photo: np.ndarray, faint_diff: int | None) -> np.ndarray:
+    """1 where the pen is. faint_diff=None: dark or blue ink only. A number: also anything that much darker than the paper around it."""
+    h, w = photo.shape[:2]
+    gray = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)
+    sat = cv2.cvtColor(photo, cv2.COLOR_BGR2HSV)[..., 1]
+    ink = (gray < 140) | ((sat > 45) & (gray < 235))  # dark lines, or blue ink
+    if faint_diff is not None:
+        # The paper under a line: a big median, taken on a small copy to be fast. Lines are thinner than the window, so they vanish.
+        small_gray = cv2.resize(gray, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+        paper = cv2.resize(cv2.medianBlur(small_gray, 15), (w, h), interpolation=cv2.INTER_LINEAR)
+        ink = ink | (paper.astype(np.int16) - gray > faint_diff)  # a pen that runs dry draws a light grey line (gray 143-151 on track1)
+    return ink.astype(np.uint8)
+
+
+def find_road(photo: np.ndarray) -> tuple[np.ndarray, list[tuple[float, float]]]:
+    """Returns (road mask, dash centres in pixels). Road = the white area between the two lines, found as the white
+    area that the dashes are in, after the small gaps in the hand-drawn lines are sealed."""
+    try:
+        return find_road_with(photo, None, repair=False)  # the normal way: a closed outline gives the same road as always
+    except LeakError:
+        # The road reached the photo edge. Maybe a faint line was missed: look for it. Whatever is left is repaired.
+        # (The faint rule is only a fallback: always on, it changed the dash order of road2 and broke the build.)
+        return find_road_with(photo, FAINT_INK_DIFF, repair=True)
+
+
+class LeakError(ValueError):
+    pass
+
+
+def find_road_with(photo: np.ndarray, faint_diff: int | None, repair: bool) -> tuple[np.ndarray, list[tuple[float, float]]]:
+    h, w = photo.shape[:2]
+    ink = make_ink(photo, faint_diff)
+    n, ink_lab, stats, centres = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    small = [i for i in range(1, n) if MIN_DASH_AREA_PX <= stats[i, 4] < MAX_DASH_AREA_FRACTION * h * w]
+    # Seal the gaps in the hand-drawn lines with a dilation of size k; the road is the white area the dashes are in.
+    k = odd(max(9, 0.0095 * max(h, w)))
+    kernel = np.ones((k, k), np.uint8)
+    road_region = find_region(ink, kernel, small, centres)
+    if touches_edge(road_region) and not repair:
+        raise LeakError("the road reaches the border of the photo")
+    if touches_edge(road_region):
+        # The outer line has a gap bigger than k, so the white margin of the sheet leaked into the road.
+        # 1) Seal harder: with big gaps closed, the margin is the only area at the photo edge. Cut it off (a bigger seal also
+        #    cuts the road at the dashes, so it is used only to find the margin, never as the road).
+        for step in range(2, SEAL_STEPS + 1):
+            big = np.ones((odd(k * step), odd(k * step)), np.uint8)
+            _, lab = cv2.connectedComponents((1 - cv2.dilate(ink, big)).astype(np.uint8), connectivity=4)
+            edge_labels = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+            margin = cv2.dilate(np.isin(lab, edge_labels[edge_labels > 0]).astype(np.uint8), big)  # give back the sealing margin
+            cut = road_region & (1 - margin)
+            if cut.sum() >= 0.5 * road_region.sum():  # else half the road is gone: the margin still joins the road, seal harder
+                road_region = cut
+                break
+        # 2) A thin margin (the outer line is close to the photo edge) is too narrow for the seal to see. The road is never this
+        #    close to the edge: drop a band along the edge, then drop everything thinner than 2 kernels (about 2 cm).
+        band = 3 * k
+        road_region[:band], road_region[-band:], road_region[:, :band], road_region[:, -band:] = 0, 0, 0, 0
+        road_region = cv2.morphologyEx(road_region, cv2.MORPH_OPEN,
+                                       cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
+        if not road_region.any():
+            raise ValueError("the road reaches the border of the photo: the outer line has a gap that cannot be sealed")
 
     # A dash is a small piece of ink in the middle of the road. Pieces of the outline are small too, but at the edge.
     filled = road_region.copy()
@@ -64,6 +122,8 @@ def find_road(photo: np.ndarray) -> tuple[np.ndarray, list[tuple[float, float]]]
     half = road_half_width(filled)
     dist = cv2.distanceTransform(filled, cv2.DIST_L2, 5)
     dash_ids = [i for i in small if dist[int(centres[i][1]), int(centres[i][0])] >= 0.5 * half]
+    if not dash_ids:
+        raise ValueError("no dash is inside the road: the outer line is probably missing or open at the border of the photo")
     dash_mask = np.isin(ink_lab, dash_ids)
     road = (filled > 0) & ~((ink > 0) & ~dash_mask)  # the lines stay as barriers, the dashes are road
     # A pen line drawn across the road (road1 has a blue start line) is ink too and would cut a slit in the road.

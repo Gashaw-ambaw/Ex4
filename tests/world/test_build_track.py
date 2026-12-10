@@ -130,3 +130,49 @@ def test_a_pen_line_across_the_road_does_not_cut_it():
     assert road[70, 200] and road[40, 200] and road[100, 200]  # the whole line is road again
     assert not road[150, 200]  # the hole inside the loop is still not road
     assert not road[10, 10]  # and outside the outer line is still not road
+
+
+def test_a_big_gap_in_the_outer_line_does_not_let_the_road_leak_to_the_edge_of_the_photo():
+    # Track1 of the partner: the outer line was not closed, so the white margin of the sheet became "road".
+    photo = synthetic_photo()
+    cv2.line(photo, (30, 100), (30, 130), (255, 255, 255), 5)  # a 30 px hole in the left side of the outer line
+    road, _ = find_road(photo)
+    assert not road[0, :].any() and not road[-1, :].any() and not road[:, 0].any() and not road[:, -1].any()
+    assert not road[10, 10]  # outside the outer line
+    assert road[150, 70]  # the road itself is still found
+
+
+def test_a_thin_margin_at_the_photo_edge_does_not_leak_into_the_road():
+    # Track1 again: the outer line is only about 10 px from the edge of the photo and a start line crosses the margin.
+    photo = np.ascontiguousarray(synthetic_photo()[:, 20:380])  # the sides of the outer line (x=30, x=370) are now 10 px from the edge
+    cv2.line(photo, (10, 100), (10, 130), (255, 255, 255), 5)  # a 30 px gap in the left side of the outer line
+    road, _ = find_road(photo)
+    assert not road[0, :].any() and not road[-1, :].any() and not road[:, 0].any() and not road[:, -1].any()
+    assert road[130, 50]  # the road itself is still found
+
+
+def test_a_faint_part_of_a_line_still_counts_as_a_line():
+    # Track1: in one corner the pen was running dry, so the outer line there is light grey (gray 150), not black.
+    photo = synthetic_photo()
+    cv2.line(photo, (200, 30), (370, 30), (255, 255, 255), 7)  # erase the top outer line from x=200 to the corner ...
+    cv2.line(photo, (200, 30), (370, 30), (150, 150, 150), 3)  # ... and draw it again, but faint
+    road, _ = find_road(photo)
+    assert not road[0, :].any() and not road[:, -1].any()  # nothing leaks to the edge of the photo
+    assert not road[15, 300]  # above the faint line is outside, not road
+    assert road[70, 300]  # the road below the faint line is still found
+
+
+def test_the_faint_ink_rule_is_used_only_when_the_road_leaks(monkeypatch):
+    # Road2 broke when the faint-ink rule was always on (more ink pieces, the dash order failed). It is a fallback only.
+    import src.world.sim.tools.build_track as bt
+    calls = []
+    real = bt.make_ink
+    monkeypatch.setattr(bt, "make_ink", lambda photo, faint_diff: calls.append(faint_diff) or real(photo, faint_diff))
+    find_road(synthetic_photo())  # a closed outline: no leak
+    assert calls == [None]
+    calls.clear()
+    leaking = synthetic_photo()
+    cv2.line(leaking, (200, 30), (370, 30), (255, 255, 255), 7)
+    cv2.line(leaking, (200, 30), (370, 30), (150, 150, 150), 3)  # a faint part of the outer line: the strict ink misses it
+    find_road(leaking)
+    assert calls == [None, bt.FAINT_INK_DIFF]  # strict first, then the faint rule
