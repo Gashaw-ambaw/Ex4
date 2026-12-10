@@ -1,8 +1,11 @@
 """Tests for the K6 track: mat image, road mask, start pose, start zone and the lap checkpoints."""
 
+import json
 import math
 
+import cv2
 import numpy as np
+import pytest
 
 from src.world.sim.params import SimParams
 from src.world.sim.track import Track
@@ -65,3 +68,49 @@ def test_last_checkpoint_is_next_to_the_start():
 def test_loading_does_not_depend_on_the_working_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert Track(P).road.any()
+
+
+def make_tiny_track(root, name="tiny"):
+    """A 40 x 30 cm track in its own folder: a road band across the middle, 2 checkpoints, a start strip."""
+    folder = root / name
+    folder.mkdir()
+    px = P.px_per_cm
+    mat = np.full((30 * px, 40 * px, 3), 200, np.uint8)
+    road = np.zeros((30 * px, 40 * px), np.uint8)
+    road[10 * px:20 * px, 5 * px:35 * px] = 1  # road: x 5..35 cm, y 10..20 cm
+    cv2.imwrite(str(folder / "mat.jpg"), mat)
+    cv2.imwrite(str(folder / "road_mask.png"), road)
+    (folder / "route_checkpoints.csv").write_text("x_cm,y_cm\n20.0,15.0\n30.0,15.0\n")
+    (folder / "track.json").write_text(json.dumps({"start_pose": [10.0, 15.0, 0.0], "start_strip_cm": [8.0, 12.0, 11.0, 19.0]}))
+    return folder
+
+
+def test_a_track_loads_from_its_own_folder(tmp_path):
+    make_tiny_track(tmp_path)
+    t = Track(P, "tiny", assets_root=tmp_path)
+    assert t.mat.shape == (300, 400, 3) and t.road.shape == (300, 400)
+    assert (t.width_cm, t.height_cm) == (40.0, 30.0)  # the size comes from the picture, not from SimParams
+    assert t.start_pose == (10.0, 15.0, 0.0)
+    assert t.checkpoints == ((20.0, 15.0), (30.0, 15.0))
+    assert t.on_road(20.0, 15.0) and not t.on_road(20.0, 5.0) and not t.on_road(39.0, 29.0)
+    assert t.in_start_zone(10.0, 15.0) and not t.in_start_zone(57.0, 88.0)  # the strip of this track, not the K6 strip
+
+
+def test_the_default_track_is_k6_and_does_not_change():
+    default, named = Track(P), Track(P, "k6")
+    assert default.start_pose == named.start_pose == (57.0, 88.0, 0.0)
+    assert (default.width_cm, default.height_cm) == (P.track_w_cm, P.track_h_cm)
+    assert default.checkpoints == named.checkpoints and len(default.checkpoints) == 15
+
+
+def test_an_unknown_track_name_gives_a_clear_error(tmp_path):
+    make_tiny_track(tmp_path)
+    with pytest.raises(FileNotFoundError) as err:
+        Track(P, "nosuch", assets_root=tmp_path)
+    assert "nosuch" in str(err.value) and "tiny" in str(err.value)  # says what was asked and what exists
+
+
+def test_a_track_folder_without_track_json_gives_a_clear_error(tmp_path):
+    (make_tiny_track(tmp_path) / "track.json").unlink()
+    with pytest.raises(FileNotFoundError, match="track.json"):
+        Track(P, "tiny", assets_root=tmp_path)
