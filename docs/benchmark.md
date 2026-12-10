@@ -84,6 +84,8 @@ A code change is accepted only if its simulator ranking is not worse than the la
 | A's dashes on the floor (e672bc1), 25% | 5 / 5 | 0 | 0.00 | 15 | - |
 | A's dashes on the floor (e672bc1), 30% | 5 / 5 | 0 | 0.00 | 15 | - |
 | A's dashes on the floor (e672bc1), 40% | 5 / 5 | 0 | 0.00 | 15 | - |
+| A's real-car fixes (4556f74 + 83445d7), 20% | 5 / 5 | 0 | 0.00 | 15 | - |
+| A's real-car fixes (4556f74 + 83445d7), 40% | 5 / 5 | 0 | 0.00 | 15 | - |
 
 ### Run notes (what, how, result)
 **2026-12-06, first run (MEASURED, B).** Command: `python -m src.world.sim.bench` (seeds 1..5, `SimParams` defaults,
@@ -120,11 +122,97 @@ list in `bench.py` changed), wheelbase 4.5 cm, seeds 1..5, 60 s per run, `python
 - Run time: 1223 s (15%), 566 s (20%), 492 s (25%), 460 s (30%), 432 s (40%) for 5 seeds each, on B's laptop.
 - Limit: the car values in the simulator are still ESTIMATE; the car day (2026-12-09) may change the picture.
 
+**2026-12-10, real-car control profile (MEASURED in simulator and in open-loop replay, A).** Details and scripts in
+[controller notes](pilot/controller_notes.md) ("Faster real car, 2026-12-10").
+- **The profile.** `REAL_CAR_CONTROL` in `src/pilot/lane_pilot.py`, off by default; not committed yet.
+  - `latency_s` 0.25 with `predict_pose` (aim from where the car will be);
+  - `ahead_max_speed` 40 % when a curve is visible (`turn_ahead_full_deg` 45);
+  - `accel` 30 %/s, `accel_turning` 20 %/s.
+- **Open-loop replay of essai6** (commands reproduce the CSV within ±2 points):
+  - max speed 79 % -> 47-51 %;
+  - speed <= 40 % reached 0.63 s earlier;
+  - wheel turns 2-4 frames earlier.
+- **Simulator made like the real car** (A's own script, not `bench.py`: 250 ms delay, inertia 0.3 s up / 0.6 s down,
+  servo 300 points/s; ESTIMATE), snake track, seeds 1-5:
+  - before the profile: 0/5 at 40, 50, 60 and 80 %;
+  - with the profile: 5/5 at 60 % (58.2-59.0 s) and 3/5 at 80 % (56.3-56.5 s).
+- **Hand-made peanut track, same realistic car, seeds 1-8:**
+
+  | Speed | Before | With the profile |
+  |---|---|---|
+  | 25 % | 7/8 | 6/8 |
+  | 40 % | 7/8 | 4/8 |
+  | 60 % | 4/8 | 5/8 |
+  | Total | 18/24 | 15/24 |
+
+  No gain there: the failures follow detector line losses, not speed.
+- **Why it is off by default.** In the standard simulator (100 ms delay, instant braking) it costs lap time.
+- **Note.** A's script also gave slower standard-simulator laps than `bench.py` (for example 40 %: no lap under 60 s).
+  That comes from that script's setup, not from a regression; see the next note. Do not compare its numbers with the
+  Results table.
+
+**2026-12-10, regression check after 4556f74 + 83445d7 (MEASURED, A).** Command: the `bench.py` `run_seeds` at 20 % and
+40 % only, seeds 1..5. Code: main at fb7b789 plus the uncommitted profile, which is off by default.
+- 20 %: 5/5 clean, 0 departures, 15/15 checkpoints, lap 43.1-43.45 s.
+- 40 %: 5/5 clean, 0 departures, 15/15 checkpoints, lap 34.0-34.4 s.
+- Same as B's 2026-12-08 run (43 s / 34 s): the real-car vision and control fixes did not change the simulator result.
+
+## Real-car races
+- **Car:** Telecar FPV 6401. RTSP 1280x720 at 26.3 fps (stream alone) and 25.3 fps (race loop), MEASURED. UDP control.
+- **Track:** our hand-drawn peanut on a glossy white sheet, 100x70 cm, black solid edges, black centre dashes, road
+  about 18-24 cm wide. It is ours, not the lecturer's K6.
+- **Score:** departures cannot be counted automatically on the real car: the result comes from watching the video.
+- **Files** in `outputs/races/`:
+  - the videos (`<date>_<run>_original.mp4`, `_overlay.mp4`) are git-ignored (to be shared on Drive);
+  - the CSVs are committed: essai5 and essai6 were recorded live;
+  - the CSVs for essai1-4 are reconstructed from the overlay video (see note below).
+- Throttle range = the bytes mapped to 0-100 % (`THROTTLE_MIN_MOVE` / `THROTTLE_MAX` in `src/world/car.py`, see
+  [car day](world/car_day.md) step 5). Camera pitch in degrees, used by the car pilot. "-" = not recorded.
+
+| Run | Date | Code | Throttle range | `--speed` | Camera pitch | Frames | Result | Cause / note |
+|---|---|---|---|---|---|---|---|---|
+| essai1 | 2026-12-09 | 745cfe3 | 0x81-0x8A (lecturer's old values) | 50 (from replay) | -0.7 | 540 | The car did not move | On the floor nothing below 0x8E moves it. CSV: reconstructed (see note) |
+| essai2 | 2026-12-09 | 745cfe3 | 0x8E-0x96 | 50 | -0.7 | 520 | Followed the line for the whole short run (about 20 s, `--max-frames 500`); no stop after the start | CSV: reconstructed (see note) |
+| essai3 | 2026-12-09 | 745cfe3 | 0x8E-0x96 | 100 (from replay; max speed 86) | -0.7 | 1585 | Long stops; longest 24.9 s, to the end (644 speed-0 frames) | See causes below. CSV: reconstructed (see note) |
+| essai4 | 2026-12-09 | 745cfe3 | 0x8E-0x96 | 100 (from replay; max speed 87) | -0.7 | 1586 | Long stops; longest 8.9 s, to the end (349 speed-0 frames) | See causes below. CSV: reconstructed (see note) |
+| essai5 | 2026-12-09 | 83445d7 + local launcher | 0x8E-0x96 | 100 | -2.3 | 1581 in 62.4 s | 60 s with no exit, about 2 laps, about 29 s per lap | **Official recorded race (To Do 9).** See below |
+| essai6 | 2026-12-09 | 83445d7 + local launcher | 0x8E-0xA0 | 100 | -2.3 | 421 | Left the road at about 7.5 s | Too fast into the tight right turn. See below |
+| essai7 | 2026-12-10 (planned) | to be filled | 0x8E-0xA0 | to be filled | -2.3 | to be filled | to be filled | Real-car control profile (`REAL_CAR_CONTROL`, see Run notes) |
+
+**essai3 and essai4: causes** (details in [vision notes](pilot/vision_notes.md) "The real car" and
+[controller notes](pilot/controller_notes.md) "Real car, 2026-12-09"):
+- glare from a lamp and a window, a rug and the solid border were read as the line;
+- after a line loss the controller latched to a permanent stop after SEARCH.
+
+**Fixes after essai4:**
+- vision commit 4556f74: line found on 48 hand-labelled real frames 50 % -> 100 %; all 6 real videos 100 %; lecturer's
+  videos 97.1 / 96.7 / 100 / 100 / 100 %; about 4.8 ms per frame;
+- control commit 83445d7: no permanent stop; slow search toward the last side, then retry steps.
+- Replay of essai3/4 with both fixes and pitch -2.3: 100 % line found, longest stop 0.1 s (was 24.9 s / 8.9 s in the CSVs).
+- Camera pitch -2.3 deg is measured from the horizon in the race video (row about 382 of 720), not a physical
+  measurement. It was applied to the real car from essai5 on, now via `src/world/car.py` `CAR_CAMERA_PITCH_DEG` (db97173).
+
+**essai5** (`outputs/races/2026-12-09_essai5.csv`): 60 s with no exit, about 2 laps, about 29 s per lap (ESTIMATE,
+from the CSV and the video). Average speed 36 % (20-86 % after the 0.3 s start ramp). The longest stop is 0.9 s, at the start. Steering saturates
+in the big left turns. **This is the official recorded race (To Do 9); it meets the minimum grade (1 full lap under
+60 s).**
+
+**essai6** (`outputs/races/2026-12-09_essai6.csv`):
+- It accelerated from 20 to 79 % on the short straight of the S (5.2 -> 6.4 s).
+- It entered the tight right turn too fast and steered late (wheel >= 50 at 6.50 s, >= 90 at 7.10 s).
+- It left the road at about 7.5 s and the sheet at about 10.5 s; stopped by hand (Ctrl+C) at about 16 s.
+- Cause: no brake, the turn is visible only about 25 cm ahead, and the command latency is about 0.25 s (ESTIMATE, from
+  the correlation between commanded wheel and camera rotation, peak at 8 frames).
+
+**Note: reconstructed CSVs (essai1-4, MEASURED from the overlay video, A).** The race CSVs of essai1-essai4 were rebuilt after the race, because the CSV sink was not yet wired into `run.py race`. Wheel and speed were read back from every frame of the overlay video: each candidate value 0-100 was redrawn with the exact overlay font and position on the original frame, and the closest match was kept. This worked on 100 % of the frames (12/12 on a visual spot check); no frame was filled from a replay. An open-loop replay of LanePilot (commit 745cfe3, camera pitch -0.7) agrees within ±2 points on 98 % of the processed frames for essai2 and 83 % for essai4; it agrees less on essai1 (the car stood still, so the detector hesitates between paths) and after the line loss in essai3 (the frozen wheel value differs). Time comes from the race timestamp printed on the overlay status line (0.1 s resolution), refined by a linear fit (25.0 fps). Skipped camera frames get the command in force and an interpolated time, as `CsvCommandSink` does. `--speed` was not logged: 50 / 50 / 100 / 100 is the value whose replay matches best.
+
 ## Open
 - B.1 is closed ([D38](decisions.md)). Left to do: measure the car centre on the car (P3.3, car day 2026-12-09).
 - Random steering jitter and camera shake: the car shakes in the real videos (uneven floor, size, balance), but the
   simulator has none. Measure on the car or in the videos first, then add it as a separate step (ESTIMATE until then).
-- The list of real videos. (Race videos: WORLD records them, D22, R33/R34.)
+- The list of real videos. (Race videos: WORLD records them, D22, R33/R34. The race videos essai1-6 exist (git-ignored, on A's laptop, to be shared on Drive); the CSVs are in `outputs/races/`, see Real-car races.)
+- Still to measure on the car: cm/s per throttle byte, turning radius, steering dead zone, wheelbase, camera height,
+  latency ([car day](world/car_day.md) steps 5-9).
 - N seeds: measure how many are needed for a stable result (A used seeds 1..10).
 - All runs are now clean (2026-12-08), so the ranking can no longer tell two parameter sets apart. Next: add the
   median lap time as rule 5 (`bench.py` does not print it yet).
