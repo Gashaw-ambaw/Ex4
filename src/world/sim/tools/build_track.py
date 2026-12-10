@@ -21,6 +21,7 @@ CHECKPOINT_SPACING_CM = 30.0  # K6 has 15 points on a lap of about 450 cm (ESTIM
 START_STRIP_ALONG_CM = 13.0  # K6: the checkered strip is 13 cm long along the road
 START_STRIP_EXTRA_CM = 2.0  # and a little wider than the road
 MIN_DASH_AREA_PX = 2  # the thinnest dashes of the blue track are only 2-7 px in area
+CLOSE_FRACTION = 0.15  # closing kernel as a part of the road width: about 2.5 cm of 17 cm (ESTIMATE, a pen line is about 1 cm)
 MAX_DASH_AREA_FRACTION = 0.0008  # a dash is a small piece of ink: below this part of the photo area (about 1400 px on 1125 x 1600)
 
 
@@ -65,7 +66,11 @@ def find_road(photo: np.ndarray) -> tuple[np.ndarray, list[tuple[float, float]]]
     dash_ids = [i for i in small if dist[int(centres[i][1]), int(centres[i][0])] >= 0.5 * half]
     dash_mask = np.isin(ink_lab, dash_ids)
     road = (filled > 0) & ~((ink > 0) & ~dash_mask)  # the lines stay as barriers, the dashes are road
-    return road.astype(np.uint8), [(float(centres[i][0]), float(centres[i][1])) for i in dash_ids]
+    # A pen line drawn across the road (road1 has a blue start line) is ink too and would cut a slit in the road.
+    # Closing fills a thin line that has road on both sides. The outer lines have no road on their far side, so they stay.
+    c = odd(max(5, CLOSE_FRACTION * 2 * half))
+    closed = cv2.morphologyEx(road.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (c, c)))
+    return closed, [(float(centres[i][0]), float(centres[i][1])) for i in dash_ids]
 
 
 def road_half_width(road: np.ndarray) -> float:

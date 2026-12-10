@@ -119,3 +119,14 @@ def test_a_known_sheet_width_sets_the_scale(tmp_path):
     along_cross = (0.0, 1.0) if abs(math.cos(heading)) > 0.7 else (1.0, 0.0)
     assert t.in_start_zone(x + along_cross[0] * 3.0, y + along_cross[1] * 3.0)
     assert not t.in_start_zone(x + along_cross[0] * 6.0, y + along_cross[1] * 6.0)
+
+
+def test_a_pen_line_across_the_road_does_not_cut_it():
+    # A hand-drawn line across the road (like the blue start line of road1) is ink, but it is not a road edge.
+    # Before the fix it cut a slit in the road, and a car that starts on it counted as off the road.
+    photo = synthetic_photo()
+    cv2.line(photo, (200, 35), (200, 105), (255, 0, 0), 5)  # blue pen across the top straight, from edge to edge
+    road, _ = find_road(photo)
+    assert road[70, 200] and road[40, 200] and road[100, 200]  # the whole line is road again
+    assert not road[150, 200]  # the hole inside the loop is still not road
+    assert not road[10, 10]  # and outside the outer line is still not road
