@@ -36,11 +36,12 @@ Read it first when you start a session. A = PILOT, B = WORLD (see [CONTRIBUTING]
 | 2026-12-08 | B | Checked A's fix (1592c9a): same clean laps as A (15/20/25/30 %: 3/4/1/1 of 5). Checkpoints fixed: 15 points along the dashed line (the old order cut the middle S, so no lap could count). A's CSV sink is in `run.py race` (after the car sink, so STOP comes first). 178 tests pass. White-track simulator waits for a picture + sizes of the board |
 | 2026-12-08 | B | Car day ready: `run.py probe` (raw bytes for N s, then always STOP; the 10 STOPs survive a failed send, also in `CarCommandSink.close`) and `docs/world/car_day.md` (11 measurements, doc-reviewer). Code review by a fresh reviewer: 1 important finding fixed. D39: stop by hand with Ctrl+C, once. (b) demo at 30 %, seed 1: full lap 39.15 s, 0 departures, 15/15 (MEASURED, simulator). Bench on A's e672bc1: 25/25 clean laps at 15-40 % (MEASURED, simulator, seeds 1..5) |
 | 2026-12-08 | B | Three reviews (code, traceability, doc-reviewer). Code fixed test first: a `--video` dry run never sends to the car IP; `probe` takes hex bytes in a safe range only (throttle 0x80..0xA6, steering 0x40..0xC0); "STOP NOT SENT" warning. Stale docs fixed (test_plan, sdd, D39, srs B.7, benchmark, car_day); Q16 white track; AI_USAGE row. 194 tests pass |
+| 2026-12-10 | B | P3.3: the car-day numbers (throttle 0x8E..0x96, `probe` up to 0xC0, camera pitch -2.3; all MEASURED by A on 2026-12-09) are in the code. `run.py race`: `--throttle-max`, FPS from the stream, one shared camera for detector and controller. Safety: `--video` refuses the car IP, the STOP burst survives errors and a second Ctrl+C, port checked. Two code reviews, 255 tests pass |
 
 ## Next
 | Who | What |
 |---|---|
-| Both | 2026-12-09, car day: measure the real car with [car_day](world/car_day.md) (`run.py probe`), then the first autonomous try on the K6 mat. All numbers go to A in one message |
-| B | Before or after car day (from the code review, not urgent): race files closed one by one in `race.py`; shorter stream timeout or STOP when no fresh frame; port range check. Benchmark: median lap time as ranking rule 5 |
+| Both | Rest of [car_day](world/car_day.md): cm/s per byte, steering radius and dead zone, wheelbase, camera height, delay. Then docs from A's answers and a simulator that loads more than one track |
+| B | From the code review, not urgent: shorter stream timeout or STOP when no fresh frame; car-only options with `--source sim` are ignored silently. Benchmark: median lap time as ranking rule 5 |
 | B | Later, from the doc-reviewer: owner column and the staff check of (a)+(b) in `sow.md`; `sdd.md` (video recorder row, overlay as a `run.py` step, "parameter file", note on `loop.py`); UC-2 precondition and a requirement trace table in `use_cases.md`; one home for open questions; contract "VALIDATED" vs "review and freeze" |
 | A | (A fills in) |

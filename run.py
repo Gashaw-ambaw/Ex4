@@ -65,7 +65,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--source", choices=["sim", "car"], required=True, help="where frames come from")
     race.add_argument("--speed", type=int, default=15, help="max speed in %% (default 15)")
     race.add_argument("--seed", type=int, default=1, help="simulator image noise seed (default 1)")
-    race.add_argument("--max-frames", type=int, default=1200, help="1200 = 60 s race at 20 Hz (default)")
+    race.add_argument("--max-frames", type=int, default=1200, help="1200 = 60 s at 20 Hz in the simulator; on the car 60 s = 60 x the stream fps")
     race.add_argument("--name", default=None, help="race name in the file names (default <source>_s<speed>_seed<seed>)")
     race.add_argument("--out", type=Path, default=RACE_OUT, help="output folder (default outputs/races)")
     # Car only. Defaults (None) = the lecturer's values in src/world/car.py.

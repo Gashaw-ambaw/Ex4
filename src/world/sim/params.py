@@ -9,7 +9,7 @@ class SimParams:
     track_w_cm: float = 152.0
     track_h_cm: float = 101.0
     px_per_cm: int = 10
-    # Camera: FITTED on the start frame of a real K6 video; to be re-fitted on the car.
+    # Camera: FITTED on the start frame of a real K6 video. The real car measured pitch -2.3 (src/world/car.py); to be re-fitted.
     cam_height_cm: float = 3.3
     cam_pitch_deg: float = -0.7
     cam_fov_deg: float = 98.2
@@ -17,7 +17,7 @@ class SimParams:
     img_w: int = 640
     img_h: int = 360
     # Car: ESTIMATE until measured on the real car.
-    wheelbase_cm: float = 4.5  # Wltoys 6405 product photo (3.8-5.0 cm), agreed with A 2026-12-08
+    wheelbase_cm: float = 4.5  # ESTIMATE from a photo of another model (Wltoys 6405, 3.8-5.0 cm); the car is a Telecar FPV 6401, check on the car; agreed with A 2026-12-08
     max_steer_deg: float = 30.0
     speed_max_cm_s: float = 60.0
     cmd_delay_ms: int = 100  # D8 bound for camera-to-motor delay

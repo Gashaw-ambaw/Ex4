@@ -17,9 +17,9 @@ and both would need a larger adapter than writing the renderer ourselves.
 ## What is measured and what is guessed
 | Value | Status |
 |---|---|
-| Camera height 3.3 cm, pitch -0.7 deg, field of view 98.2 deg, K1 0.37 | Fitted on the real K6 video |
+| Camera height 3.3 cm, pitch -0.7 deg, field of view 98.2 deg, K1 0.37 | Fitted on the real K6 video. The real car measured pitch -2.3 deg (A, 2026-12-09); the car pilot uses it, the simulator keeps -0.7 |
 | Max steering 30 deg, top speed 60 cm/s, delay 100 ms | ESTIMATE, not measured on the car |
-| Wheelbase 4.5 cm (was 6 cm until 2026-12-08) | ESTIMATE from the Wltoys 6405 product photo (3.8-5.0 cm), agreed with A |
+| Wheelbase 4.5 cm (was 6 cm until 2026-12-08) | ESTIMATE from a product photo of another model (Wltoys 6405, 3.8-5.0 cm), agreed with A. The car is a Telecar FPV 6401 (B, 2026-12-10): check on the car |
 | Max steering 45 deg | ESTIMATE, temporary. Used in the lap runs under "Known gaps", not the `SimParams` default (30 deg) |
 | Blur, exposure, gamma, noise | Tuned by eye to the real frames |
 | Carpet texture, lighting changes | Not simulated |
