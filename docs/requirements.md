@@ -173,10 +173,12 @@ No form, submission link or shared upload folder is given in the statement.
 - **Q10 — Deliverable formats and submission channel.** Not stated: format of the SRS, review, test strategy, conclusions (Markdown in repo? PDF?), how and where to submit (repo link? Moodle? form?), where to put large videos.
 - **Q11 — Official deadline.** Not in the statement; only "before early January" is known (unconfirmed). Dates of the prerequisite check and of the races in TA sessions/class are unknown.
 - **Q12 — Wheel and speed scale.** Is 50% exactly straight and 0%/100% full left/right? What does speed % map to on the real car (UDP command values of the starting point)?
-  For now (ESTIMATE, `src/world/car.py`): wheel 0/50/100 % = byte 0x40/0x80/0xC0; speed 0 % = 0x80 (stop), 1-100 % linear from
-  `THROTTLE_MIN_MOVE` 0x81 to `THROTTLE_MAX` 0x8A (the lecturer's "gentle forward"), only 10 levels. To calibrate on the car:
-  byte -> cm/s, then set both values and `speed_max_cm_s` in the simulator, so the same % means the same speed.
+  For now (`src/world/car.py`): wheel 0/50/100 % = byte 0x40/0x80/0xC0 (steering direction checked by A on car day 2026-12-09;
+  dead zone and limits still open); speed 0 % = 0x80 (stop), 1-100 % linear from `THROTTLE_MIN_MOVE` 0x8E to `THROTTLE_MAX` 0x96,
+  9 levels (MEASURED by A on car day 2026-12-09: below 0x8E the car does not move on the floor). `run.py race --throttle-max`
+  can go up to 0xC0 (the top value tried by `probe`). Still open: byte -> cm/s, then set both values and `speed_max_cm_s` in
+  the simulator, so the same % means the same speed.
 - **Q13 — "Full loop".** Where does a lap start/end and how are laps counted in the race (by staff, by the system)?
 - **Q14 — Overlay on real-time input.** For prerequisite (a), is processing a recorded file at its playback speed enough, or is a live RTSP feed expected?
 - **Q15 — Empty Q&A items 2 and 12.** Are more answers expected later?
-- **Q16 — The white track.** The simulator has only the K6 mat. To simulate the second (white) track we need a top-down picture and its sizes (width, length, road width). Who can give them, and is the white track used in the races?
+- **Q16 — Other tracks.** The black-on-white track (sheet 100x70 cm, road about 18-24 cm, MEASURED by A) is our own training track, not the lecturer's. More tracks of rising difficulty will come, about K6 size (ESTIMATE). The lecturer's track may be bigger or smaller: the car must finish it anyway. Open: which sizes and road widths the pilot can handle (question to A), and the size of the lecturer's track (question to the lecturer). The simulator still has only the K6 mat.

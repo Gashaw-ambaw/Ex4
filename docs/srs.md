@@ -94,5 +94,5 @@ Parameter names used in all documents: `WHEEL_STRAIGHT` (50), `MIN_FPS` (20), `M
 3. Simulation closeness (NFR-07): how it is measured.
 4. Benchmark score (FR-15): a metric is proposed in [benchmark](benchmark.md); open until confirmed (it depends on B.1).
 5. Loop counting in a race: who counts and where the start line is.
-6. Mapping of wheel % and speed % to the real car's command values (after receiving the car).
-7. The white track: no top-down picture and no sizes yet, so the simulator has only the K6 mat (requirements Q16).
+6. Mapping of wheel % and speed % to the real car's command values: throttle range MEASURED (0x8E to 0x96, A, 2026-12-09); cm/s per byte, turning radius and steering dead zone still open.
+7. Track size: our own training track is 100x70 cm (MEASURED, A); the lecturer's track size is unknown and the system must not depend on it. The simulator has only the K6 mat (requirements Q16).

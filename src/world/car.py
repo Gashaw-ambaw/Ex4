@@ -25,7 +25,8 @@ THROTTLE_MIN_MOVE = 0x8E  # smallest value that moves the car
 THROTTLE_MAX = 0x96  # our 100 % (run 5: 60 s, about 2 laps, no departure); `run.py race --throttle-max` changes it
 # Safe range for `run.py probe` (docs/world/car_day.md): no reverse, servo limits, throttle up to this byte.
 PROBE_THROTTLE_MAX = 0xC0  # MEASURED by A on car day 2026-12-09: the top value tried on the car
-# Car camera pitch for the pilot's floor model (negative = looking down): MEASURED by A on car day 2026-12-09.
+# Car camera pitch for the pilot's floor model (negative = looking slightly up, see ground.py): MEASURED by A on car day 2026-12-09
+# from the horizon in the race video (row 382 of 720). Indirect: it depends on the field of view, which is not measured yet.
 CAR_CAMERA_PITCH_DEG = -2.3
 FPS_FALLBACK = 25.0  # ESTIMATE: frame rate used when the stream does not report one (set after car day)
 STOP_REPEATS = 10  # lecturer's stop_and_center: STOP 10 times, 0.05 s apart (UDP can drop packets)

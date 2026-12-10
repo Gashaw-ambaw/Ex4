@@ -66,8 +66,10 @@ Car values used so far are temporary estimates until measured on the real car: m
 top speed 60 cm/s, camera-to-motor delay 100 ms. Camera values (height 3.3 cm, pitch -0.7 deg, field of view 98.2 deg,
 lens K1 0.37) were fitted on the real K6 video.
 Why: neither ready-made simulator loads our mat; the car values change as soon as we measure them.
+Update 2026-12-10: measured car values now live in `src/world/car.py` and D40 (throttle range 0x8E to 0x96, camera pitch
+-2.3 deg for the car pilot). The wheelbase above is still an estimate.
 
-## D38 � What counts as leaving the road (lane departure)
+## D38 — What counts as leaving the road (lane departure)
 A departure is when half of the car is outside the road. Source: the lecturer (told by B; not in the assignment text).
 We check it as: the centre of the car crossed the road edge line. This check is our own choice.
 The simulator checks one point, the rear axle (the camera is also drawn there), about half a wheelbase (2.25 cm, ESTIMATE)
@@ -78,6 +80,13 @@ Why: the lecturer gave the definition; the assignment only says "without getting
 To stop a probe or a race by hand, press Ctrl+C once; the code then sends STOP 10 times (`send_stop_burst`; Ctrl+C tested
 for `probe`, the race uses the same burst in `CarCommandSink.close`). A second Ctrl+C cuts the burst short.
 Why: Ctrl+C is built into the system and needs no extra code; Ctrl+S only freezes the terminal while the car keeps driving.
+
+## D40 — The car pilot and the simulator use different camera pitches (for now)
+On the real car the pilot uses camera pitch -2.3 deg (`CAR_CAMERA_PITCH_DEG` in `src/world/car.py`). The simulator keeps -0.7 deg.
+Why: -2.3 comes from our own car (read from the horizon in the race video, row 382 of 720: indirect, by A), and with it the
+car drove 60 s with no exit. -0.7, height 3.3 cm, field of view 98.2 deg and lens K1 0.37 were fitted together on the K6 video,
+and every benchmark result uses them. Changing only the pitch would mix two sets, and the car's height and field of view are
+not measured yet. After the next car day we refit the whole camera and use one set everywhere (this decision then ends).
 
 ---
 The earlier, longer version (with the proposals that were not agreed) is in git history: commit `30ee9a6`.
