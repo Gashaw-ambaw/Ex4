@@ -23,10 +23,16 @@ def _text(img: np.ndarray, text: str, org: tuple[int, int], scale: float, color:
 
 
 def draw_overlay(image: np.ndarray, output: PilotOutput, status: str = "") -> np.ndarray:
-    """Return a copy of ``image`` with the yellow path, "Wheel: NN%", "Speed: NN%" and a status line."""
+    """Return a copy of ``image`` with the yellow path, "Wheel: NN%", "Speed: NN%" and a status line (and the red road
+    edges when ``output`` carries them, see ``PilotOutputWithEdges``)."""
     out = image.copy()
     h, w = out.shape[:2]
     scale = w / 848  # 1.0 for the 848x478 FPV videos
+
+    for edge in getattr(output, "edges", ()):  # solid road edges (real-car profile only): red, under the yellow line
+        if len(edge) >= 2:
+            pts = np.array(edge, dtype=np.int32).reshape(-1, 1, 2)
+            cv2.polylines(out, [pts], False, RED, max(2, round(4 * scale)), cv2.LINE_AA)
 
     if output.line_found and len(output.path) >= 2:
         pts = np.array(output.path, dtype=np.int32).reshape(-1, 1, 2)

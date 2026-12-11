@@ -289,8 +289,14 @@ was too noisy); `ahead_max_speed` is a % of the throttle range, so with a higher
 
 ## Real steering, 2026-12-10: radii, dead zone, turn speed floor, racing line (real-car profile)
 
-**Measurements** (2026-12-10, car filmed from above on the 70×100 cm sheet, `run.py probe` at throttle 0x93
-for 3 s, about ±30 %): full left (0x40) turns on a ~20 cm radius, full right (0xC0) on ~14 cm; 25 % (0x60)
+**Measurements, second series (2026-12-10 evening, CURRENT):** `run.py probe` at throttle 0x96, full lock, about a
+quarter circle filmed from above, ±25 %: full right (0xC0) 12-15 cm radius, full left (0x40) 10-13 cm. The profile
+uses **12 cm on both sides**. Even at 0x96 the car crawls at full lock (~3 cm/s; much faster straight), so the turn
+floor was raised from 26 % to **50 %**.
+
+**Measurements, first series (2026-12-10 afternoon, SUPERSEDED for the radii):** car filmed from above on the
+70×100 cm sheet, `run.py probe` at throttle 0x93 for 3 s, about ±30 %: full left (0x40) on a ~20 cm radius (wrong:
+see above), full right (0xC0) on ~14 cm; 25 % (0x60)
 only on ~55 cm (a large dead zone around the centre, worse to the left). With the wheels turned the car
 crawls: ~3 cm/s at 0x93, 2-3 cm/s at 0x90. Races 7 and 9 (tight track: middle-line radii 9-13 cm, road
 12.5-16 cm) spent 6-11 s at full lock while drifting out. Before this change the controller turned a
@@ -303,24 +309,61 @@ same commands, frame for frame, as before on races 5 and 9 with the defaults and
 
 | # | Option | Parameters (profile value) | What it does |
 |---|---|---|---|
-| 1 | Measured steering limits | `min_radius_left_cm` (20), `min_radius_right_cm` (14), `tight_slow_from` (0.7) | The wheel is linear in curvature with full lock = 1/radius on each side (pure pursuit asks for a curvature; it is now turned into the wheel the real car needs, clamped at full lock). `tight` = asked curvature (or the path bend ahead, whichever is larger) / the car's tightest curvature on that side; above 0.7 the speed cap goes down towards the turn floor (at 1.0 it is the floor): the car slows before the wheel saturates. |
+| 1 | Measured steering limits | `min_radius_left_cm` (12; was 20), `min_radius_right_cm` (12; was 14), `tight_slow_from` (0.7) | The wheel is linear in curvature with full lock = 1/radius on each side (pure pursuit asks for a curvature; it is now turned into the wheel the real car needs, clamped at full lock). `tight` = asked curvature (or the path bend ahead, whichever is larger) / the car's tightest curvature on that side; above 0.7 the speed cap goes down towards the turn floor (at 1.0 it is the floor): the car slows before the wheel saturates. |
 | 2 | Dead-zone compensation | `dead_zone_left` (10), `dead_zone_right` (10, not measured: same as left), `dead_zone_ramp` (2) | `compensate_dead_zone(wheel, left, right, ramp)`, a pure function applied only to the Command sent: a request `d = wheel − 50` is sent as `50 ± (dead + (50 − dead)·|d|/50)`. 50 stays exactly 50, 0 and 100 are unchanged; under `ramp` points the output ramps from 50 (no left/right chatter around straight). Smoothing, the rate limit and the pose prediction work on the requested wheel. 10 points from the 25 % measurement: if the curvature is linear past the dead zone, 1/55 cm at 25 % and 1/20 cm at full lock give a dead zone of 0.21 × 50 ≈ 11 points. |
-| 3 | Turn speed floor | `turn_min_speed` (26 %) | Speed floor while following = `min_speed + (turn_min_speed − min_speed) × lock` (lock = \|wheel − 50\|/50, requested wheel): 20 % straight, 26 % at full lock. Still never above the speed cap (web app). |
+| 3 | Turn speed floor | `turn_min_speed` (50 %; was 26 %) | Speed floor while following = `min_speed + (turn_min_speed − min_speed) × lock` (lock = \|wheel − 50\|/50, requested wheel): 20 % straight, 50 % at full lock. Never above the speed cap (`--speed`, web app): with `--speed 30` the floor is 30. It is also above `ahead_max_speed` (40): at full lock the floor wins, which is the point (the turning car needs throttle, it has no brake problem at 3 cm/s). |
 | 4 | Racing line | `racing_shift` (**0 = off** in the profile; 0.5 to try), `road_width_cm` (13), `racing_full_radius_cm` (30), `racing_window_cm` (15) | `path_bend` = mean signed curvature of the floor path over up to 15 cm (heading of the first 3 cm vs the last 3 cm). Two bends: *far* = from the target point on, *near* = between the car and the target. The target moves sideways (normal to the path) by `S(near) − S(far)`, `S(k) = racing_shift × road_width/2 × clip(k × 30 cm, −1, 1)`, clipped to ±`racing_shift × road_width/2` (3.25 cm at 0.5 and 13 cm). Approach (only the far bend): towards the **outside** (wide entry). Apex/exit (only the near bend, the rest straight or out of sight): towards the **inside**. Long bend (both): the middle line. The jump check keeps using the middle line, so the shift never looks like a jump. The detector does not measure the road width: the bound comes from `road_width_cm`, not from the image. |
 
 **Speed % → throttle byte** (`speed_to_byte` in `src/world/car.py`: 0 = 0x80, 1-100 % linear from 0x8E to
 `--throttle-max`, rounded):
 
-| `--throttle-max` | 20 % | 26 % | 30 % | 40 % | 45 % | 57 % |
-|---|---|---|---|---|---|---|
-| 0x96 (default) | 0x90 | 0x90 | 0x90 | 0x91 | 0x92 | 0x93 |
-| 0xA0 (races 6-9) | 0x91 | **0x93** | 0x93 | 0x95 | 0x96 | 0x98 |
+| `--throttle-max` | 20 % | 26 % | 30 % | 40 % | 45 % | 48 % | 50 % | 53 % | 54 % | 57 % |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0x96 (default) | 0x90 | 0x90 | 0x90 | 0x91 | 0x92 | 0x92 | 0x92 | 0x92 | 0x92 | 0x93 |
+| 0xA0 (races 6-9) | 0x91 | 0x93 | 0x93 | 0x95 | 0x96 | 0x97 | **0x97** | 0x97 | 0x98 | 0x98 |
 
-`turn_min_speed` 26 % is 0x93 with 0xA0 (the races of 2026-12-10). With `--throttle-max 0x96` the same byte
-needs 57 %: set `turn_min_speed` to 57 then. Smallest % that sends a given byte:
+`turn_min_speed` 50 % is 0x97 with 0xA0 (48-53 % all send 0x97, 54 % sends 0x98). With `--throttle-max 0x96` 50 % is
+only 0x92 and 100 % is 0x96: there the floor cannot reach 0x97 at all, so use 0xA0 with this profile. (The first
+value, 26 % = 0x93, is superseded.) Smallest % that sends a given byte:
 `ceil(1 + 99 × (byte − 0x8E − 0.5) / (max − 0x8E))` (0x93 with 0xA0: 25.75 → 26; with 0x96: 56.7 → 57).
 
-**Simulator benchmark** (2026-12-10, MEASURED in the simulator; scratch scripts, not committed:
+**Simulator benchmark, second series (2026-12-10 evening, CURRENT profile: radii 12/12 cm, floor 50 %).**
+MEASURED in the simulator, scratch `outputs/real_steer/v2.sh`, results in `v2_*.txt`. Setup: seeds 1-5, 60 s, clean
+= one lap with 0 departures, the partner's tracks loaded with `Track(params, name=...)`. Two cars:
+- **Standard simulator car**: turns on 7.8 cm, no dead zone. The profile does not fit it (more wheel change per
+  frame), so its numbers are given as they come.
+- **"Measured car" model** (scratch patch of `Vehicle.step`, ESTIMATE): 12/12 cm radii, 22 % dead zone, 250 ms
+  delay, speed lag. Speed drops by `0.40 × lock`, so it crawls at 3 cm/s at full lock and 45 % (= 0x96 with 0xA0),
+  as measured. Clean laps / 5 (time of the clean laps):
+
+| Car | Track | Default 40 % | Default 60 % | New profile 40 % | New profile 60 % |
+|---|---|---|---|---|---|
+| standard | road1 (lecturer, road 9.7 cm) | 5/5 (20.4 s) | 5/5 (15.2 s) | 4/5 (15.7 s) | 5/5 (14.8 s) |
+| standard | road2 (17 cm) | 5/5 (33.4 s) | 5/5 (23.4 s) | 5/5 (28.6 s) | 5/5 (25.9 s) |
+| standard | track1 | 5/5 (17.6 s) | 5/5 (13.5 s) | 5/5 (13.4 s) | 5/5 (12.5 s) |
+| standard | k6 | 5/5 (34.0 s) | 5/5 (25.6 s) | 5/5 (28.0 s) | 2/5 (24.7 s; 5 departures) |
+| measured model | track1 | 0/5 (stalls at full lock, 2/12 checkpoints) | 0/5 (stalls) | 0/5 (stalls, 2-4/12) | **3/5** (30.4 s; 3 departures) |
+| measured model | road1 | 0/5 (stalls) | 0/5 (stalls) | 0/5 (stalls, 6/12) | **5/5** (31.7 s) |
+
+On the standard car, |Δwheel| per frame goes from 0.9-2.2 (default) to 2.7-3.9 (profile).
+
+Reading:
+- **Old profile (radii 20/14, floor 26 %) on the measured model:** 0/5 on track1 and road1 at 40, 60 and 100 %.
+  The car stalls at full lock.
+- **Why `--speed` matters:** the speed cap (`--speed`, web app) also caps the turn floor. With `--speed 40` the
+  floor is 40 % and the model car stalls in the first tight bend.
+- **New profile at `--speed 100`:** 0/5 on both tracks, about 2 departures per run, too fast into the bends. Lap
+  times 60 % → 100 % are not comparable because no lap is clean at 100 %.
+- **Advice for the real car with this profile: `--speed 60` and `--throttle-max 0xA0`** (60 % = 0x99). This
+  rests on the crawl model, which is an ESTIMATE.
+
+Time (D8, alone on the MacBook):
+- real race video essai9 at 1280×720: `LanePilot.process` 3.4 ms mean, 3.8 ms p95, 21.6 ms max (controller part
+  0.05 ms);
+- simulator road1 at 640×360: 4.0 ms mean, 10.2 ms max.
+
+**Simulator benchmark, first series** (2026-12-10 afternoon, profile with radii 20/14 cm and floor 26 %; SUPERSEDED
+by the second series below, kept for the ablation and the racing-line attempts; MEASURED in the simulator; scratch scripts, not committed:
 `outputs/real_steer/bench.py`, `final.sh`, results `f*.txt`). The simulator car cannot be given these limits
 from outside: `SimParams` has one symmetric `max_steer_deg`, no dead zone and no speed loss in turns. So
 `bench.py` replaces `Vehicle.step` **in the scratch process only** (`src/world` is not changed) with a
@@ -387,6 +430,302 @@ p95, 3.0 ms max; the controller part 0.03 ms (0.025 ms before).
 before the change on every frame of essai5 and essai9 (3168 frames, `outputs/real_steer/same_as_head.py`); the
 stock K6 bench gives the same numbers as in [benchmark](../benchmark.md) (5/5, 43.2 s at 20 %, 34.0 s at 40 %).
 Tests: `tests/pilot/test_real_steering.py`.
+
+## Races 10-11, 2026-12-10: late at the first corner of track1
+
+**What happened.** Both races used the real-car profile (`outputs/car_test/race.py --real-profile --throttle-max
+0xA0`):
+- essai10, `--speed 60`: ended at 16 s by a WiFi stall;
+- essai11, `--speed 50`: 63 s.
+
+Both left the road at the same left 90° corner at the end of the start straight.
+
+**Open-loop replay** (camera pitch −2.3°, CSV timestamps; scratch `outputs/real_steer/corner.py`, `variants.py`).
+The commands match the CSV within ±2 points on 88 % of the frames (essai11) and 91 % (essai10).
+
+**essai11, frame by frame:**
+- 2.4-2.9 s: wheel 37-57, speed 41-47 %. The car is on the straight; the dashes run straight up to ~24 cm.
+- 2.95-3.24 s, the wrong right turn:
+  - the dashes are 1-2 cm to the right near the car;
+  - they bend left only beyond ~17-20 cm (path points (13,+1) (24,−1) (40,−9) (41,−19) cm);
+  - the 12 cm target, taken from the predicted pose, is on the straight part, so pure pursuit asks for a slight
+    right turn (raw 52-60);
+  - the dead-zone compensation (10 points) turns it into 62-67.
+- 3.28-3.45 s: the target reaches the bend, wheel 35 → 24 (the "28 %" seen on the overlay).
+- 3.6 s: full lock, with the corner ~10 cm away.
+- 3.98 s: the line leaves the image on the left (only 12 cm of it left in view).
+- During the corner the speed is 23-38 %: cap `ahead_max_speed` 40, then the turn floor, which climbs only at
+  `accel_turning` 20 %/s.
+- The detector alternates between short (13-22 cm) and long (≥ 30 cm) paths from one frame to the next.
+
+**essai10, frame by frame:**
+- No wrong right turn.
+- The corner appears in the detected path only at 3.17 s, ~17-20 cm ahead (at 3.07 s the path is only 13 cm long).
+- Wheel 19 at once; full lock (≤ 2) at 3.40 s.
+
+**Root cause.**
+- A sharp corner is seen only ~20-25 cm ahead.
+- Pure pursuit asks for `2·lateral/distance²`, so it reaches full lock only when the corner is ~10-15 cm away.
+- A car with a 12 cm radius plus ~0.25 s of lag needs about 18 cm to start a 90° turn.
+- In essai11 a small correction the wrong way, enlarged by the dead-zone compensation, put the car to the
+  outside just before the corner.
+- The speed was already low (23-31 %). The turn radius (12 cm) is not the limit.
+
+**Tried, 3 attempts, all rejected.** The code is kept, opt-in and tested: `corner_turn_in_cm`, `corner_deg`,
+`corner_ramp_cm`, `first_corner()`. Rule: when the first corner of the path (a piece more than 40° from the
+heading) is within `corner_turn_in_cm`, ask at least `f × the tightest curvature` towards it, with f going 0 → 1
+over 6 cm, and drop any request the other way.
+1. **Turn-in 24 cm** (and with `lookahead_cm` 16).
+   - Replay: full lock 0.14-0.2 s earlier (essai11 3.58 → 3.38 s, essai10 3.37 → 3.23 s).
+   - Simulator, measured-car model at 50 %: track1 4/5 → 0/5, road1 5/5 → 0/5.
+   - Simulator, standard car, track1: 5/5 → 0/5.
+   - Turn-in 24 or 18 cm alone (without the SEARCH floor): 0/5 on both tracks.
+   - It cuts the bends of the narrow simulated roads.
+2. **Only "do not steer away from a near corner"** (no forced lock): no effect on the replay. The wrong right turn
+   comes before the corner is within 24 cm.
+3. **Turn-in only for sharp corners** (`corner_deg` 60): replay gain 0.03 s on essai11.
+
+**Kept in the profile: `search_min_speed` 50 %** (0x97 with 0xA0). SEARCH and RETRY are never slower than this,
+still within the speed cap. In the essai11 replay the search speed is 42-50 % instead of 20 %. The simulator
+does not change (measured-car model):
+
+| Profile | track1, 50 % | track1, 60 % | road1, 50 % | road1, 60 % |
+|---|---|---|---|---|
+| v2 | 4/5 (32.0 s) | 3/5 (30.4 s) | 5/5 (33.0 s) | 5/5 (31.7 s) |
+| now | 4/5 (31.4 s) | 3/5 (30.1 s) | 5/5 (32.7 s) | 5/5 (31.6 s) |
+
+**Standard car, clean laps / 5** (default / v2 / now). The profile does not fit this car, see above:
+
+| Track | 50 % | 60 % |
+|---|---|---|
+| track1 | 5 / 5 / 5 | 5 / 5 / 5 |
+| road1 | 5 / 5 / 5 | 5 / 5 / 4 |
+| k6 | 5 / 4 / 3 | 5 / 2 / 2 |
+
+**Time (D8):** essai11 at 1280×720, alone: 3.4 ms mean, 4.0 ms p95, 18 ms max per frame.
+
+**Open questions** (not decided here):
+- slow down earlier before a sharp corner (lower `ahead_max_speed`);
+- a smaller dead-zone compensation (the wrong right turn: 62-67 with 10 points, 51-59 with none);
+- a camera that sees further: pitch or mounting (WORLD / hardware).
+
+## Road edges, 2026-12-11: gentle nudge and edge follow (real-car profile)
+
+This needs the detector's solid edges (`LaneEstimate.edges_ground`, see [vision_notes.md](vision_notes.md)
+"Solid road edges"). Everything is off by default. The values below are in `REAL_CAR_CONTROL` /
+`REAL_CAR_DETECTOR`.
+
+Ron's requirement: the dashes stay the main target, and the edge must never make the car over-correct and lose them.
+
+| Option | Profile | What it does |
+|---|---|---|
+| `edge_margin_cm` | 4 | Edge points at most `edge_near_cm` (15) ahead are used. If the nearest one is closer than 4 cm sideways, the wheel is **nudged** away from it. |
+| `edge_push_max` | 12 | The nudge is proportional to how far inside the margin the car is: 0 at the margin, 12 points on the edge, never more. It stops by itself once the car is back inside the margin. |
+| `edge_push_rate` | 40 /s | The nudge changes by at most 1.6 points per frame at 25 fps, so it never jumps. It decays at the same rate when the line is lost. |
+| (rule) | | The nudge only goes towards the side where the dashes are (the target point). It never steers the car past the dashes, and never when the dashes are on the edge's side (car outside the road). The nudge is added to the requested wheel; smoothing, the rate limit and the dead zone come after it. |
+| `edge_follow_offset_cm` | 6.5 | Line lost (SEARCH), and an edge within `edge_follow_range_cm` (30) of the car: instead of the blind full-lock search, pure pursuit on a path 6.5 cm from that edge, **on the car's side of it**. The search timer, the speed and STOPPED/RETRY are unchanged. Assumption: the car is still on the road. If it is already outside, this follows the edge on the outside (essai10 from 7.4 s). |
+
+Debug: `ControlDebug.edge_cm` (signed distance of the nearest edge), `edge_push`, `edge_follow`. The status line of
+the replay videos shows them.
+
+**Line losses (count of FOLLOW → SEARCH), with vs without the edge safety** (Ron's check):
+- **Open-loop replay.** The images are the recorded ones; dead zone 5, speed cap = the CSV's maximum.
+
+  | Race | before (no edges) | edge detection only | + edge safety |
+  |---|---|---|---|
+  | essai10 | 3 | 5 | 5 |
+  | essai11 | 39 | 26 | 24 |
+  | essai15 | 19 | 14 | 14 |
+  | essai17 | 4 | 4 | 4 |
+
+  - The nudge was active on 22-373 frames per race: mean 2-6 points, never more than 11.8.
+  - Edge follow ran on 79-541 frames, mostly while the real car was lost or stopped.
+- **Simulator.** Same settings as Ron's best run: dead zone 5, `racing_shift` 0, `ahead_max_speed` 40. Seeds 1-5,
+  60 s. Scratch `outputs/vision_edges/vbench.py` + `run_sim.sh`; the measured-car model is from
+  `outputs/real_steer/bench.py`. Cells: clean laps / 5, median lap time, departures, line losses.
+
+  | Car, track, speed | base (profile before) | edge detection only | + edge safety |
+  |---|---|---|---|
+  | standard, track1, 30 % | 5/5, 15.2 s, 0, 5 | 5/5, 15.1 s, 0, 5 | 5/5, 15.1 s, 0, 5 |
+  | standard, track1, 35 % | 5/5, 14.1 s, 0, 5 | 5/5, 13.8 s, 0, 5 | 5/5, 13.8 s, 0, 5 |
+  | standard, road1, 30 % | 5/5, 17.6 s, 0, 5 | 5/5, 17.8 s, 0, 5 | 5/5, 17.6 s, 0, 5 |
+  | standard, road1, 35 % | 4/5, 16.4 s, 1, 6 | 5/5, 16.4 s, 0, 5 | 5/5, 16.2 s, 0, 5 |
+  | standard, k6, 30 % | 5/5, 31.7 s, 0, 9 | 5/5, 31.9 s, 0, 14 | 4/5, 32.0 s, 2, 14 |
+  | standard, k6, 35 % | 5/5, 28.9 s, 0, 8 | 4/5, 29.2 s, 2, 15 | 4/5, 29.4 s, 1, 13 |
+  | measured, track1, 30 / 35 % | 0/5 (stalls at 2/12) | 0/5 (same) | 0/5 (same) |
+  | measured, track1, 50 % | 0/5, 5 departures, 10 | 0/5, 5, 10 | **3/5, 30.0 s, 2, 10** |
+  | measured, road1, 30 / 35 % | 0/5 (stalls at 2 or 6/12) | 0/5 | 0/5 |
+  | measured, road1, 50 % | 4/5, 31.5 s, 2, 5 | 5/5, 31.6 s, 0, 5 | 5/5, 32.0 s, 0, 5 |
+
+**Reading.**
+- The edge safety never adds line losses compared with edge detection alone (replay or simulator), so it stays on.
+- On the tracks of the real car it helps or changes nothing:
+  - measured car, track1, 50 %: 0/5 → 3/5;
+  - road1: 4/5 → 5/5.
+- **K6 is worse with the edge DETECTION** (line losses 8-9 → 13-15, one seed with departures). K6 is the lecturer's
+  mat with kerbs; the default pilot used there is unchanged. Not investigated further. Before using this profile
+  on K6, check it there.
+- At 30-35 % the measured-car model stalls whatever the variant: the speed cap also caps the turn floor (see
+  "Real steering").
+
+**Time** (alone on the MacBook, `LanePilot.process` at 1280×720, essai11/15/17): profile without edges 1.9-2.1 ms
+mean, with edges 2.8-3.4 ms mean, p95 ≤ 4.3 ms, max 26 ms (D8: 50 ms).
+
+Tests: `tests/pilot/test_road_edges.py` (pure helpers `nearest_edge`, `edge_follow_path`; the nudge is
+proportional, capped, rate-limited and one-sided; nothing outside the margin; edge follow when lost; overlay in red).
+
+## Turn throttle boost, 2026-12-11: more gas only at full lock (real-car profile, off by default)
+
+**Evidence (Telecar, measured 2026-12-11).** The throttle byte is `speed_to_byte(speed, throttle_max)` (WORLD,
+`src/world/car.py`): `0x8E + (throttle_max - 0x8E) * (speed - 1) / 99`. Races use `--throttle-max 0xA0 --speed 30`,
+so 0x93 everywhere.
+- Full-lock right circles filmed from above:
+  - at 0x96: 7.3 s per lap, circle ~15 % larger than with the phone app;
+  - at 0x9A: 4.0 s per lap, about the app's circle (app: 3.9 s).
+
+  At low throttle and full lock the front wheels scrub and the car turns **wide**. More throttle at full lock gives a
+  **tighter** turn.
+- essai19 (0x93 everywhere): the first corner was OK. Then it failed in the tight S valley: full lock (wheel 0 or 100)
+  for 8-11 s, still too wide.
+- essai20 (`--throttle-max 0xB0`, 0x98 everywhere): it failed the **first** corner, which 0x93 passed in essai15 and
+  essai19. It turned full left too late (the camera sees ~20-25 cm ahead, ~0.25 s lag). So more throttle on the
+  approach is bad.
+
+**Option** (`ControllerConfig`, all off by default; `turn_boost_speed=None` in `REAL_CAR_CONTROL` too):
+
+| Option | Default | What it does |
+|---|---|---|
+| `turn_boost_speed` | None (off) | Speed % aimed for at full lock while FOLLOWing a seen line. It is **not capped** by `set_max_speed` / `--speed`; the cap still holds everywhere else (straights, approach, search). It never lowers the speed. |
+| `turn_boost_from` / `turn_boost_full` | 35 / 45 | Boost share is linear in `|wheel - 50|`: 0 below 35 points, full from 45 points (wheel 5 / 95). It is the **requested** wheel (smoothed, before the dead-zone compensation), i.e. the car's actual steering command. |
+| `turn_boost_accel` | 300 %/s | Acceleration while boosting: 30 → 65 % in ~0.12 s. Leaving the lock uses the normal `decel` (250 %/s). |
+
+Choices:
+- **Based on the steering command only, not on what the camera sees** (Ron, 2026-12-11: the car must work on other
+  floors, rooms and tracks). The trigger is "the pilot is already asking (nearly) the tightest turn". That depends
+  on the car, not on the track or the lighting. The vision only matters through the wheel it produces.
+- **Not while the line is lost** (SEARCH / RETRY / STOPPED). The search drives blind at full lock, and more gas
+  there drives the car further from where the line was lost. The search keeps `search_min_speed` (capped by
+  `--speed`). During a jump HOLD (≤ `jump_hold_s` = 0.25 s) the speed is simply held.
+- **Approach unchanged.** `ahead_max_speed`, `tight_slow_from` and the cap still slow the car before the corner.
+  The boost starts only once the wheel is past 35 points, i.e. in the corner.
+
+**Bytes** (`--throttle-max 0xA0`, checked with `speed_to_byte`): 30 % → 0x93, 50 % → 0x97, 54 % → 0x98,
+60 % → 0x99, 65 % → 0x9A, 70 % → 0x9B. The launcher prints the cap byte and the boost byte in its settings line.
+
+**Commands** (Ron's launcher `outputs/car_test/race.py`, essai19 settings plus `--turn-gas`):
+```
+.venv/bin/python outputs/car_test/race.py --real-profile --throttle-max 0xA0 --speed 30 --frame-timeout 3 --dead-zone 5 --turn-gas 60 --max-frames 1560 --name essai21
+.venv/bin/python outputs/car_test/race.py --real-profile --throttle-max 0xA0 --speed 30 --frame-timeout 3 --dead-zone 5 --turn-gas 65 --max-frames 1560 --name essai22
+```
+(Windows: `.venv\Scripts\python outputs\car_test\race.py ...`.)
+
+**Simulator check.** Scratch `outputs/real_steer/bench.py`, "measured car" model with
+`CAR='{"rl":12,"rr":12,"drag":0.40}'`, profile `after` (= `REAL_CAR_CONTROL`), speed cap 30 %, seeds 1-5, 60 s.
+
+| Track | boost off | `turn_boost_speed` 65 |
+|---|---|---|
+| track1 | 0/5 clean laps (all stall at checkpoint 2/12, full lock) | 4/5 clean, 1st clean lap 21.5 s, 3 departures (seed 4) |
+| road1 | 0/5 (all stall at 2/12) | 5/5 clean, 32.4 s, 0 departures |
+
+Limits of this check:
+- In this model the radius does **not** depend on throttle. Only the turning drag that stalls the car at 30 % is
+  modelled. So it shows that the boost removes the "crawling / stalled at full lock" failure, and that the extra
+  speed in corners costs one departure seed on track1.
+- It cannot show the real gain (a tighter circle). That has to be checked on the car: start with 60, then 65.
+
+Dry run without the car (essai19's original video, `--turn-gas 65`, commands sent only to 127.0.0.1): the settings
+line shows `speed cap 30 % = 0x93 (throttle max 0xA0), turn gas 65 % = 0x9A ...`. In the CSV:
+- frames with `|wheel-50| >= 45`: speed 30-65 (65 once the boost is complete; 30 while searching);
+- frames with `|wheel-50| < 35`: never above 30.
+
+Tests: `tests/pilot/test_turn_boost.py`. They cover: off = identical commands; ramp; full lock escapes the cap on both
+sides; nothing on a straight or a gentle bend; quick rise and fall; nothing while lost; never lowers the speed;
+invalid values rejected.
+
+## S-bend failures, 2026-12-11 (races 15, 17, 19, 21b)
+
+No race has passed the S of track1 yet. Method: open-loop replay of each original video through the real-car pilot
+with the race's settings (camera pitch −2.3°, CSV timestamps; scratch `outputs/s_bend/replay.py`, `compare.py`).
+The replayed commands match the CSV within ±2 points on 95 % (essai15), 76 % (17), 92 % (19) and 79 % (21b) of the
+frames. `tight` = asked curvature / the car's tightest curvature (1/12 cm); > 1 = the car cannot do it.
+
+| Race (settings) | What happened, frame by frame |
+|---|---|
+| essai15 (`--speed 30 --dead-zone 5`, 0x93 everywhere) | 21.4-22.4 s: S transition left → right; the raw wheel flips between 0 and 60-90 from frame to frame (short and long detected paths alternate), the wheel stays at 20-40. 22.5-24.2 s: full right in the right hairpin, `tight` 1.2-3.7, line lost 24.3 s, found again after a full-right search. 32.5-34.2 s: full left in the tight left U-turn, speed 23-30 % (0x92-0x93), line 3-7 cm to the left (the car is outside), `tight` median 1.36, max 2.49; lost at 34.3 s, off the road. |
+| essai17 (`--racing 0.5`) | 6.9-7.5 s: the racing line moves the car to the right (wheel 63-71) before the left bend. 7.97-9.26 s: full left, speed 29-30 %, line 3-10 cm to the left, `tight` median 1.70: too wide. 9.30-9.49 s: jump HOLD (line seen across the image). **9.53 s: one frame accepted after the hold asks full right; it flips the remembered side, and the search (9.56 s on) turns RIGHT, away from the line** (wheel 13 → 96 in 0.35 s). A bug, see the fix below. |
+| essai19 (as 15 + edges) | 16.3-17.2 s: full left, line 10 cm to the left (car on the outside). 17.3-17.7 s: the line beyond ~15 cm already curls to the right (right hairpin), but the 12 cm target is still on the near, left part: the wheel goes 10 → 46 only; it reaches full right at 18.0 s (~0.6 s after the right bend became visible). 17.8-19.1 s: full right, speed 23-30 %, `tight` median 1.85; the line ends up across the image 5-6 cm ahead; lost 19.2 s; then 10 s of full right circling (23-34 s). |
+| essai21b (`--speed 30 --ahead-speed 18 --turn-gas 60`) | 8.2-8.9 s: right bend, entered from the left edge (edge 1-2 cm to the left); full right with the boost (speed 47-60 %) and the edge nudge +8-10 points to the right, while the line beyond the target already turns left (far bend −0.14 to −0.22 /cm). 8.9-9.2 s: the wheel unwinds 87 → 41. 9.3-10.2 s: the line crosses the image at ~60° (the car points ~60° to the right of the road): full left at 60 % (0x99), line 3-8 cm to the left, `tight` median 1.66, max 3.1; lost 10.23 s, off the sheet. |
+
+**Common cause.** In all four the last decision is right (full lock towards the line) but the car cannot turn tight
+enough: the U-turns of the S ask 1.4-1.9 times the car's tightest curvature (median over the failure window), because
+(1) at 0x93 the front wheels scrub and the circle is ~15-25 % wider than at 0x9A (measured circles), and (2) the car
+enters the second bend of the S late or on the outside: the 12 cm pure-pursuit target stays on the near part of the
+line 0.3-0.6 s after the far part has turned the other way (essai19 17.3-17.8 s, essai21b 8.6-9.2 s, essai15
+flicker). Not the cause: the wrong line (the replayed paths follow the dashes in all four windows; vision_notes.md checked 15 and 17), latency alone, or the
+approach speed (the first corner is passed at 0x93 in 15, 19 and 21b). One real bug: the search side flip (essai17).
+
+**Why `--ahead-speed 18` did not bite (21b).** The speed target is `max(cap × factor, floor)` with `floor = min_speed
+(20) + (turn_min_speed − 20) × |wheel − 50| / 50`, capped by `--speed` (30). With the wheel turned the floor is 25-30,
+so 18 is never reached (203 frames with a curve ahead and no boost: speed 20-30, median 26). Going lower is useless
+anyway: 20 % = 0x91 does not move the car on the floor, 22-25 % = 0x92 barely.
+
+**Tried (opt-in code kept, tested, OFF everywhere).**
+- `s_anticipation` (0.5): when the path beyond the target bends the other way than the pure-pursuit request, add
+  that share of the far bend to the request. Replay: the wheel crosses 50 ~0.1 s (21b) and ~0.2 s (19) earlier; no
+  speed boost in 21b 8.57-8.9 s with `s_no_boost`. But in essai15 it adds flicker (the far bend comes and goes with the
+  detected path length).
+- `s_no_boost`: no turn boost while the full lock is against the bend ahead.
+- Simulator (below): both are neutral to slightly worse, so they stay off.
+
+**Kept in `REAL_CAR_CONTROL`: `side_after_jump=True`.** Frames ignored as a jump end the run of "line seen", so one
+frame accepted after a hold cannot change the search side (it needs `search_reset_s` = 0.2 s of line). Replay: only
+essai17 changes (195 frames, all from 9.53 s on: the search turns left, towards the line); 15, 19 and 21b: 0 frames
+differ. Off in the default pilot (the simulator default is unchanged).
+
+**Simulator check.** Scratch `outputs/s_bend/bench2.py`: track1 and road1, seeds 1-5, 120 s, speed cap 30, dead zone
+5, the real camera pitch (−2.3°, the car sees ~20-25 cm, as in the races), and a "scrub" car model built from the
+2026-12-11 measurements (ESTIMATES): byte = `speed_to_byte(s, 0xA0)`; 250 ms delay; full-lock radius 12 cm at 0x9A,
++15 % per 4 bytes less (13.8 cm at 0x96, 15.6 cm at 0x93); speed ~0.55× at full lock (0x96 ≈ 12 cm/s, 0x9A ≈
+19 cm/s, as the filmed circles); steering dead zone 15 %. With it the profile without boost fails in the S (as the
+real races): track1 0/5, stuck at checkpoint 7-8 of 12.
+
+| Variant (profile + ...) | track1: clean laps, lap, departures | road1 |
+|---|---|---|
+| nothing (= essai15/19) | 0/5, 38 departures (S, checkpoint 7-8) | 0/5, 13 departures |
+| `--turn-gas 60` (= essai21b) | 0/5 clean (one departure per seed, lap completed) | 5/5, 34.0 s |
+| `--turn-gas 65` (0x9A) | **5/5, 25.2 s, 0** | 5/5, 32.8 s |
+| `--turn-gas 65` + `side_after_jump` | **5/5, 25.2 s, 0** | 5/5, 32.8 s |
+| `--turn-gas 65` + `s_anticipation` 0.5 + side fix | 4/5, 24.5 s, 1 | — |
+| `--turn-gas 65` + `s_anticipation` + `s_no_boost` + side fix | 4/5, 24.5 s, 1 | — |
+| `--turn-gas 60` + `s_anticipation` + `s_no_boost` + side fix | 0/5 clean, 7 departures | — |
+| `--turn-gas 70` (0x9B) + side fix | **5/5, 23.9 s, 0** | 5/5, 31.2 s |
+
+**How sure is this? The margin is thin.** Same bench, track1, two other car models:
+
+| Car model | no boost | `--turn-gas 60` | `--turn-gas 65` | `--turn-gas 70` | 75 |
+|---|---|---|---|---|---|
+| better: 12 cm at 0x96 (the 2026-12-10 quarter circles), 10.5 cm at 0x9A, dead zone 20 % | 0/5 (1 departure/seed) | 5/5, 25.8 s | 5/5, 24.8 s | 5/5, 23.9 s | — |
+| above: 12 cm at 0x9A, dead zone 15 % | 0/5 | 0/5 (1/seed) | 5/5, 25.2 s | 5/5, 23.9 s | — |
+| worse: 13 cm at 0x9A, dead zone 22 % | — | — | 0/5 (47 departures) | 0/5, 4/5 laps (22 departures) | 0/5 (42) |
+
+On the worse car no steering change tried saves the S (`--turn-gas 70` + side fix + ...): `s_anticipation` 0.5:
+0/5, 33 departures; + `s_no_boost`: 0/5, 33; `lookahead_cm` 9: 0/5 (5/5 laps, 31 departures); `lookahead_cm` 15: 0/5, 45.
+The real essai21b (0x99) failed, so the real car is at best like the middle model. `--turn-gas 70` (0x9B) is the best
+value in all three models.
+
+**Conclusion.** A complete slow lap needs no new steering logic: it needs the throttle at full lock that turns the
+car at least as tight as the phone app (0x9A-0x9B; Ron drives the lap by hand at about 0x9A), with the slow cap (0x93) kept on
+the straights and the approach. That is config only (`--turn-gas 70`, i.e. 0x9B; 65 = 0x9A as a fallback; already in the launcher). The only code change
+kept is the search-side fix. If the car still fails the S at 0x9B, the next lever is the car (tighter steering,
+e.g. a trim of the servo end points: WORLD / hardware) or the line (a wider S), not the pilot: in the worse model no
+tried pilot change helps.
+
+Commands (Windows: `.venv\Scripts\python ...`):
+```
+.venv/bin/python outputs/car_test/race.py --real-profile --throttle-max 0xA0 --speed 30 --turn-gas 70 --frame-timeout 3 --dead-zone 5 --max-frames 1560 --name essai23
+.venv/bin/python outputs/car_test/race.py --real-profile --throttle-max 0xA0 --speed 30 --turn-gas 65 --frame-timeout 3 --dead-zone 5 --max-frames 1560 --name essai24
+``` Not track-specific: the boost depends only on the wheel command, the fix only on the
+line-seen timing.
 
 ## Limits
 

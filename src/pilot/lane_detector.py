@@ -129,6 +129,32 @@ class LaneDetectorConfig:
     ground_first_turn_deg: float = 85.0  # allowed angle from "straight ahead" for the first step (no history)
     max_gap_darkness: float = 0.2  # > 0: two blobs are not chained if every point of the gap between them is at
     #                                least this dark (fraction of the background): pieces of one broken solid line
+    # Solid edge lines (2026-12-11, real races 10-17: far, thin edge lines broke into dash-sized pieces that were
+    # chained, and the car followed the road edge). OFF by default; on in the real-car profile (lane_pilot.py).
+    # A second, looser line mask (same black-hat) joins the pieces of a solid line; a component of it longer than
+    # edge_min_length_cm on the floor, lying on the track and really dark, is a SOLID line (road edge), never a dash.
+    edge_detection: bool = False  # find the solid lines; they are returned in LaneEstimate.edges / edges_ground
+    edge_min_contrast: int = 12  # looser line mask: black-hat response above this (0-255)...
+    edge_dark_ratio: float = 0.15  # ...and at least this fraction of the local background (strict mask: 0.35)
+    edge_min_area: int = 40  # px (working resolution); smaller components of the loose mask are not measured
+    edge_min_length_cm: float = 15.0  # floor length (main direction) above which a component is a solid line. The
+    #                                  dashes are <= 10 cm with gaps of white sheet; near the car the camera sees
+    #                                  only ~20-25 cm of a solid edge, so not much more
+    edge_max_core: float = 0.6  # the darkest 20 % of a solid line's pixels are darker than this x track brightness
+    #                             (painted black line; far thin lines are blurred, so not the median)
+    edge_pixel_background: float = 0.7  # loose-mask pixels need a local background (closing) of at least this x
+    #                                     track brightness: on the sheet (also in its shaded part), so a far edge line
+    #                                     does not merge with the room beyond the sheet
+    edge_min_background: float = 0.8  # the median local background of a solid line is at least this x track
+    #                                   brightness: it lies ON the sheet (room, wooden floor, sheet border: darker)
+    edge_min_ring: float = 0.9  # and at least this fraction of a 3 px ring around it is light track (both sides of
+    #                             a painted line are sheet; at the sheet border one side is the floor)
+    edge_reject_dashes: bool = True  # (with edge_detection) a blob lying on a solid line is not a dash
+    edge_cross_penalty: float = 4.0  # (with edge_detection) chain score penalty when the straight line from the car
+    #                                  to the chain's nearest dash crosses a solid line: the dashes of another
+    #                                  part of the track, beyond the road edge. A penalty, not a ban: a car that is
+    #                                  already outside the road still sees the dashes across the edge
+    edge_points: int = 24  # at most this many points per edge polyline (drawing, controller)
     min_dashes: int = 2  # fewer chained dashes than this -> line not found
     full_confidence_dashes: int = 4  # this many chained dashes (or more) -> confidence 1.0
 
@@ -162,6 +188,12 @@ class LaneDetectorConfig:
                              "max_gap_darkness in [0, 1]")
         if min(self.dash_max_length_cm, self.dash_max_width_cm, self.ground_max_start_cm) < 0:
             raise ValueError("dash_max_length_cm, dash_max_width_cm and ground_max_start_cm must be >= 0")
+        if self.edge_detection and (self.min_dark_ratio <= 0 or not 0 < self.edge_dark_ratio < 1
+                                    or self.edge_min_length_cm <= 0 or not 0 < self.edge_max_core <= 1
+                                    or not 0 <= self.edge_min_background <= 2 or not 0 <= self.edge_pixel_background <= 2 or not 0 <= self.edge_min_ring <= 1
+                                    or self.edge_cross_penalty < 0 or self.edge_points < 2):
+            raise ValueError("edge_detection needs min_dark_ratio > 0, 0 < edge_dark_ratio < 1, edge_min_length_cm > 0, "
+                             "0 < edge_max_core <= 1, edge_cross_penalty >= 0 and edge_points >= 2")
 
 
 @dataclass(frozen=True)
@@ -173,6 +205,10 @@ class LaneEstimate:
     confidence: float = 0.0  # 0.0 (lost) .. 1.0 (several dashes chained)
     dashes: tuple[Point, ...] = ()  # centres of the chained dashes (debug / tests)
     polarity: str = ""  # polarity actually used for this frame
+    # Solid lines (road edges), only with LaneDetectorConfig.edge_detection; also filled when the line is lost.
+    edges: tuple[tuple[Point, ...], ...] = ()  # polylines in the original image, nearest end first (drawing)
+    edges_ground: tuple[tuple[tuple[float, float], ...], ...] = ()  # same polylines on the floor: (forward_cm,
+    #                                                                 right_cm) from the camera (controller)
 
     def x_at_row(self, y: float) -> float | None:
         """Horizontal position of the path at image row ``y`` (nearest end if the path does not cross it)."""
@@ -228,6 +264,10 @@ class LaneDetector:
         self._response: np.ndarray | None = None  # black-hat response of the last frame (same size)
         self._roi: np.ndarray | None = None  # region of interest of the last frame ("lines are dark" version)
         self._track_level = 0.0  # typical track brightness of the last frame (see _track_mask)
+        self._edge_labels: np.ndarray | None = None  # loose-mask labels of the last frame (edge_detection)
+        self._edge_ids: np.ndarray | None = None  # bool per label: that component is a solid line
+        self._edges: tuple = ()  # (image polylines, floor polylines) of the last frame, original image scale
+        self._scale = 1.0  # working width / original width of the last frame
         self.last_mask: np.ndarray | None = None  # line mask of the last frame (debug only)
         self.debug: list | None = None  # set to [] to collect (x, y, reason) for every blob (debug only)
         self.reset()
@@ -256,6 +296,8 @@ class LaneDetector:
         roi = gray[y0:y1]
 
         polarity = self._polarity(roi)
+        self._edges = ((), ())
+        self._scale = scale
         chain = self._find_chain(small, gray, roi, polarity)
         if len(chain) < cfg.min_dashes:
             return self._lost(polarity)
@@ -271,7 +313,7 @@ class LaneDetector:
         points = tuple((int(round(x * inv)), int(round(y * inv))) for x, y in path)
         dashes = tuple((int(round(b.x * inv)), int(round(b.y * inv))) for b in chain)
         confidence = min(1.0, len(chain) / cfg.full_confidence_dashes)
-        return LaneEstimate(True, points, confidence, dashes, polarity)
+        return LaneEstimate(True, points, confidence, dashes, polarity, *self._edges)
 
     def _find_chain(self, small: np.ndarray, gray: np.ndarray, roi: np.ndarray, polarity: str) -> list[_Blob]:
         """Steps 2-4 for one polarity: line mask, dash blobs, chain."""
@@ -281,6 +323,9 @@ class LaneDetector:
         self._size = (gray.shape[1], h)
         mask, response = self._line_mask(roi, polarity, with_response=True)
         self.last_mask = mask
+        self._edge_labels = self._edge_ids = None
+        if cfg.edge_detection:
+            self._find_edges(y0)
         track = self._track_mask(roi, polarity, mask)
         colour = self._colour_mask(small[y0:y1]) if small.ndim == 3 else None
         blobs = self._dash_blobs(mask, y0, track, colour, response)
@@ -428,6 +473,13 @@ class LaneDetector:
                 continue
             left = int(stats[i][0])
             crop = labels[top : top + h, left : left + w] == i
+            if self._edge_ids is not None and self.config.edge_reject_dashes:
+                # A piece of a solid line (the strict mask broke it where the line is faint or blurred): the loose
+                # mask joins the pieces into one long component.
+                under = self._edge_labels[top : top + h, left : left + w][crop]
+                if self._edge_ids[under].any():
+                    self._why("edge")
+                    continue
             if cfg.max_core_brightness > 0 and self._roi is not None and self._track_level > 0:
                 # The darkest pixel of a painted dash is clearly darker than the track. A strip of plain sheet
                 # between two glare streaks looks "dark" next to the glare, but it is as light as the track.
@@ -570,7 +622,144 @@ class LaneDetector:
         roi_height = max(1.0, bottom - self._roi_top_px)
         lowest = max(b.y for b in chain)
         n = min(len(chain), cfg.score_max_dashes) if cfg.score_max_dashes > 0 else len(chain)
-        return n - cfg.far_penalty * (bottom - lowest) / roi_height
+        score = n - cfg.far_penalty * (bottom - lowest) / roi_height
+        if self._edge_ids is not None and cfg.edge_cross_penalty > 0 and self._crosses_edge(max(chain, key=lambda b: b.y)):
+            score -= cfg.edge_cross_penalty  # the road edge lies between the car and these dashes
+        return score
+
+    # ------------------------------------------------------------------ solid lines (edge_detection)
+    def _find_edges(self, y0: int) -> None:
+        """Label the loose line mask; mark the components that are solid lines; build their polylines."""
+        cfg = self.config
+        resp = self._response
+        bg = self._background
+        level = self._track_level
+        bgf = bg.astype(np.float32)
+        # Only pixels ON the sheet (light local background): a far edge line must not merge with the room beyond.
+        loose = ((resp > cfg.edge_min_contrast) & (resp.astype(np.float32) >= cfg.edge_dark_ratio * bgf)
+                 & (bgf >= cfg.edge_pixel_background * level)).astype(np.uint8)
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(loose, connectivity=8)
+        ids = np.zeros(n, dtype=bool)
+        polys_img, polys_floor = [], []
+        inv = 1.0 / self._scale
+        width, height = self._size
+        light = (self._roi >= cfg.track_brightness * level).astype(np.uint8)
+        ring_kernel = np.ones((7, 7), np.uint8)
+        for i in range(1, n):
+            left, top, w, h, area = (int(v) for v in stats[i])
+            if area < cfg.edge_min_area or top == 0:
+                continue  # small, or touches the top of the region: the room beyond the sheet, not a painted line
+            crop = labels[top : top + h, left : left + w] == i
+            ys, xs = np.nonzero(crop)
+            step = max(1, len(xs) // 200)
+            u, v = xs[::step] + float(left), ys[::step] + float(top + y0)
+            floor = self._floor_points(u, v)
+            if len(floor) < 3:
+                continue
+            centred = floor - floor.mean(axis=0)
+            _, vectors = np.linalg.eigh(centred.T @ centred)
+            if float(np.ptp(centred @ vectors[:, 1])) < cfg.edge_min_length_cm:
+                continue
+            # On the track (light local background, light ring) and really dark (painted line, not the sheet border).
+            if np.median(bg[top : top + h, left : left + w][crop]) < cfg.edge_min_background * level:
+                continue
+            if np.percentile(self._roi[top : top + h, left : left + w][crop], 20) > cfg.edge_max_core * level:
+                continue
+            ya, yb = max(0, top - 3), min(labels.shape[0], top + h + 3)
+            xa, xb = max(0, left - 3), min(labels.shape[1], left + w + 3)
+            ring = cv2.dilate((labels[ya:yb, xa:xb] == i).astype(np.uint8), ring_kernel) & (1 - loose[ya:yb, xa:xb])
+            if ring.any() and float(light[ya:yb, xa:xb][ring > 0].mean()) < cfg.edge_min_ring:
+                continue
+            ids[i] = True
+            for line in self._centre_lines(crop, left, top + y0, w >= h):
+                floor_line = [cfg.camera.to_ground(x, y, width, height) for x, y in line]
+                keep = [(p, f) for p, f in zip(line, floor_line) if f is not None and f[0] <= cfg.ground_max_range_cm]
+                if len(keep) >= 2:
+                    polys_img.append(tuple((int(round(x * inv)), int(round(y * inv))) for (x, y), _ in keep))
+                    polys_floor.append(tuple((round(f[0], 2), round(f[1], 2)) for _, f in keep))
+        self._edge_labels, self._edge_ids = labels, ids
+        self._edges = (tuple(polys_img), tuple(polys_floor))
+
+    def _floor_points(self, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+        """Floor points (cm) of pixels; pixels above the horizon or beyond ground_max_range_cm are left out."""
+        cam, (width, height) = self.config.camera, self._size
+        fx = (width / 2.0) / math.tan(math.radians(cam.fov_deg) / 2.0)
+        xd, yd = (u - width / 2.0) / fx, (v - height / 2.0) / fx
+        k = 1.0 + cam.k1 * (xd * xd + yd * yd)
+        xn, yn = xd * k, yd * k
+        pitch = math.radians(cam.pitch_deg)
+        down = math.sin(pitch) + yn * math.cos(pitch)
+        ok = down > 1e-6
+        t = cam.height_cm / down[ok]
+        pts = np.stack([t * (math.cos(pitch) - yn[ok] * math.sin(pitch)), t * xn[ok]], axis=1)
+        return pts[pts[:, 0] <= self.config.ground_max_range_cm]
+
+    def _centre_lines(self, crop: np.ndarray, left: int, top: int, by_column: bool) -> list[list[tuple[float, float]]]:
+        """Centre line of a long component: the middle of each run of pixels per column (or per row), chained
+        greedily from the point nearest the bottom of the image; a big gap starts a new polyline."""
+        cfg = self.config
+        grid = crop if by_column else crop.T
+        n = grid.shape[1]
+        stride = max(1, n // cfg.edge_points)
+        pts = []
+        for c in range(0, n, stride):
+            col = grid[:, c].astype(np.int8)
+            d = np.diff(np.concatenate([[0], col, [0]]))
+            starts, ends = np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]
+            for a, b in zip(starts, ends):
+                m = (a + b - 1) / 2.0
+                pts.append((c + left, m + top) if by_column else (m + left, c + top))
+        lines: list[list[tuple[float, float]]] = []
+        if not pts:
+            return lines
+        arr = np.array(sorted(pts, key=lambda p: -p[1]), dtype=np.float64)
+        free = np.ones(len(arr), dtype=bool)
+        gap = 3.0 * stride + 2.0
+        a = 0 if by_column else 1  # along the sampling axis; a jump across it (to a parallel line) costs 3x
+        while free.any():
+            k = int(np.argmax(free))  # lowest free point in the image (nearest the car)
+            free[k] = False
+            line = [k]
+            while free.any():
+                cur = arr[line[-1]]
+                cost = np.abs(arr[:, a] - cur[a]) + 3.0 * np.abs(arr[:, 1 - a] - cur[1 - a])
+                cost[~free] = np.inf
+                j = int(np.argmin(cost))
+                if cost[j] > gap:
+                    break
+                free[j] = False
+                line.append(j)
+            if len(line) >= 2:
+                lines.append([(float(arr[j, 0]), float(arr[j, 1])) for j in line])
+        return lines
+
+    def _step_crosses_edge(self, a: _Blob, b: _Blob) -> bool:
+        """(edge_detection) True if the step between two dashes passes over a solid line: the middle line never
+        crosses a road edge, so these are dashes of two different roads."""
+        if self._edge_ids is None or not self._edge_ids.any():
+            return False
+        labels, ids = self._edge_labels, self._edge_ids
+        rows, cols = labels.shape
+        for t in (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8):
+            x = int(round(a.x + t * (b.x - a.x)))
+            y = int(round(a.y + t * (b.y - a.y))) - self._roi_top_px
+            if 0 <= y < rows and 0 <= x < cols and ids[labels[y, x]]:
+                return True
+        return False
+
+    def _crosses_edge(self, blob: _Blob) -> bool:
+        """True if the straight image line from the car (bottom centre) to this dash passes over a solid line."""
+        labels, ids = self._edge_labels, self._edge_ids
+        rows, cols = labels.shape
+        x0, y0 = cols / 2.0, rows - 1.0
+        x1, y1 = blob.x, blob.y - self._roi_top_px
+        steps = int(max(abs(x1 - x0), abs(y1 - y0)) / 2) + 1
+        for t in np.linspace(0.0, 1.0, steps, endpoint=False)[1:]:
+            x, y = int(round(x0 + t * (x1 - x0))), int(round(y0 + t * (y1 - y0)))
+            if 0 <= y < rows and 0 <= x < cols and ids[labels[y, x]]:
+                # do not count the dash's own surroundings (the last 10 % of the way)
+                return t < 0.9
+        return False
 
     def _grow_both_ways(self, seed: _Blob, blobs: list[_Blob]) -> list[_Blob]:
         """Grow forward (up the image) from the seed, then backward towards the car; bottom first."""
@@ -654,7 +843,8 @@ class LaneDetector:
                 bend = 0.0 if len(chain) == 1 and prev is None and not ground else 2.0 * (1.0 - cos)
                 candidates.append((dist * (1.0 + bend), k, b))  # k: on equal cost the first blob wins
             # cheapest candidate whose gap to the current dash is clean track (see _gap_filled)
-            best = next((b for _, _, b in sorted(candidates) if not self._gap_filled(cur, b)), None)
+            best = next((b for _, _, b in sorted(candidates)
+                         if not self._gap_filled(cur, b) and not self._step_crosses_edge(cur, b)), None)
             if best is None:
                 break
             bx, by = self._pos(best)
@@ -769,4 +959,5 @@ class LaneDetector:
 
     def _lost(self, polarity: str) -> LaneEstimate:
         self._lost_frames += 1
-        return LaneEstimate(False, polarity=polarity)
+        edges = self._edges if self.config.edge_detection and self._edges else ((), ())
+        return LaneEstimate(False, (), 0.0, (), polarity, *edges)

@@ -121,7 +121,10 @@ def test_new_options_are_off_by_default_and_on_in_the_real_car_profile() -> None
     for key in NEW_KEYS:
         assert key in REAL_CAR_CONTROL
         assert getattr(real, key) == REAL_CAR_CONTROL[key]
-    assert real.min_radius_left_cm == 20.0 and real.min_radius_right_cm == 14.0
+    assert real.min_radius_left_cm == 12.0 and real.min_radius_right_cm == 12.0  # 2026-12-10 evening (20/14 superseded)
+    assert real.turn_min_speed == 50.0  # 0x97 with --throttle-max 0xA0
+    assert real.search_min_speed == real.turn_min_speed  # a lost car searches at the turn floor (races 10-11)
+    assert real.corner_turn_in_cm is None  # corner turn-in: worse in the simulator, not used
     assert real.dead_zone_left > 0 and real.dead_zone_right > 0 and real.turn_min_speed > real.min_speed
     assert real.racing_shift == 0.0  # racing line: implemented, but off in the profile (no gain in the simulator)
 
@@ -241,3 +244,83 @@ def test_all_options_stay_fast() -> None:
     for i in range(500):
         ctrl.update(est, i * DT, W, H)
     assert (time.perf_counter() - t0) / 500 < 0.005  # << the 50 ms frame budget (D8)
+
+
+def test_profile_turn_floor_at_full_lock_and_never_above_the_cap() -> None:
+    est = estimate(floor_arc(6.0, 1, straight=6.0))  # far tighter than the car: full lock
+    fast, ctrl = settle(est, n=150, max_speed=100, **REAL_CAR_CONTROL)
+    assert fast.wheel == 100
+    assert fast.speed >= REAL_CAR_CONTROL["turn_min_speed"] - 1  # the crawling car gets the high floor at full lock
+    capped, _ = settle(est, n=150, max_speed=30, **REAL_CAR_CONTROL)
+    assert capped.wheel == 100 and capped.speed <= 30  # floor above the cap: the cap wins (--speed / web app)
+
+
+# ---------------------------------------------------------------- corner turn-in and search floor (races 10-11)
+def corner_path(dist: float, side: int) -> list[tuple[float, float]]:
+    """Straight ahead up to ``dist`` cm, then a sharp 90-degree corner to one side."""
+    pts = [(float(f), 0.0) for f in np.linspace(5.0, dist, 20)]
+    pts += [(dist, side * float(r)) for r in np.linspace(1.0, 15.0, 15)]
+    return pts
+
+
+def test_first_corner_finds_distance_and_side() -> None:
+    from src.pilot.controller import first_corner
+
+    for side in (-1, 1):
+        d, s = first_corner(corner_path(20.0, side), 40.0)
+        assert s == side and d == pytest.approx(20.0, abs=3.5)
+    assert first_corner(floor_arc(None), 40.0) is None  # straight: no corner
+    assert first_corner(floor_arc(60.0, 1), 40.0) is None  # gentle bend: no corner
+
+
+def test_corner_turn_in_is_off_by_default() -> None:
+    cfg = ControllerConfig()
+    assert cfg.corner_turn_in_cm is None and cfg.search_min_speed is None
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_corner_turn_in_turns_early_towards_the_corner(side: int) -> None:
+    radii = dict(min_radius_left_cm=12.0, min_radius_right_cm=12.0)
+    est = estimate(corner_path(19.0, side))  # corner 19 cm ahead: pure pursuit barely turns yet
+    plain, _ = settle(est, max_speed=30, **radii)
+    early, ctrl = settle(est, max_speed=30, corner_turn_in_cm=24.0, **radii)
+    assert side * (plain.wheel - 50) < 25
+    assert side * (early.wheel - 50) >= 40  # (24 - 19) / 6 = 0.83 of full lock, or more
+    assert ctrl.debug.corner_cm == pytest.approx(19.0, abs=3.5)
+    far, _ = settle(estimate(corner_path(35.0, side)), max_speed=30, corner_turn_in_cm=24.0, **radii)
+    far_plain, _ = settle(estimate(corner_path(35.0, side)), max_speed=30, **radii)
+    assert far.wheel == far_plain.wheel  # a corner further than corner_turn_in_cm changes nothing
+
+
+def test_corner_turn_in_drops_a_small_correction_the_other_way() -> None:
+    radii = dict(min_radius_left_cm=12.0, min_radius_right_cm=12.0)
+    pts = [(f, r + 1.5) for f, r in corner_path(16.0, -1)]  # line 1.5 cm to the right, corner to the left
+    cmd, _ = settle(estimate(pts), max_speed=30, corner_turn_in_cm=24.0, **radii)
+    assert cmd.wheel < 50
+
+
+def test_search_min_speed_keeps_the_car_moving_when_lost() -> None:
+    from src.pilot.lane_detector import LaneEstimate as LE
+
+    def lost_speeds(**cfg):
+        ctrl = LaneController(ControllerConfig(**cfg))
+        ctrl.set_max_speed(60)
+        t = 0.0
+        for _ in range(75):  # follow a slight left curve, ramp up
+            ctrl.update(estimate(floor_arc(40.0, -1)), t, W, H)
+            t += DT
+        out = []
+        for _ in range(40):
+            out.append(ctrl.update(LE(False), t, W, H).speed)
+            t += DT
+        return out, ctrl.state
+
+    plain, _ = lost_speeds()
+    floor, state = lost_speeds(search_min_speed=50.0)
+    assert state == "SEARCH"
+    assert plain[-1] <= 20  # default: slow search_speed
+    assert floor[-1] >= 49  # with the floor: about 50 %
+    ctrl = LaneController(ControllerConfig(search_min_speed=50.0))
+    ctrl.set_max_speed(30)
+    ctrl._speed_at_loss = 30.0
+    assert ctrl._search_target() == 30.0 and ctrl._search_target(retry=True) == 30.0  # the speed cap still wins

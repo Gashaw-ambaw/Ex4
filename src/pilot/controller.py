@@ -38,6 +38,13 @@ KISS pure pursuit on the floor (the textbook path follower for car-like robots):
   ``dead_zone_left`` / ``dead_zone_right``: :func:`compensate_dead_zone` on the Command sent; ``turn_min_speed``:
   higher speed floor at full lock (the turning car crawls); ``racing_shift``: racing line (outside before a
   bend, inside at the apex, bounded by a fraction of half the road width; off in the profile too).
+* **Turn throttle boost (2026-12-11, measured on the car; off by default AND in ``REAL_CAR_CONTROL``).**
+  ``turn_boost_speed``: at low throttle and full lock the real car's front wheels scrub and it turns wide (0x96:
+  7.3 s per circle, ~15 % wider; 0x9A: 4.0 s, as tight as the phone app). So while FOLLOWing a seen line with the
+  wheel near full lock (``|wheel - 50|`` from ``turn_boost_from`` to ``turn_boost_full``, linear ramp) the speed
+  target is raised towards ``turn_boost_speed``, quickly (``turn_boost_accel``), and NOT capped by the speed cap
+  (``set_max_speed`` / ``--speed``): the cap keeps the straights and the corner approach slow (more throttle on the
+  approach made the car turn in too late, race 20). Never while the line is lost (SEARCH / RETRY / STOPPED).
 * **Line lost (2026-12-09, after the first real races).** FOLLOW -> SEARCH -> STOPPED <-> RETRY.
   The controller remembers on which side the line was going (sign of the last steering; straight on
   when the wheel was near 50). When the line is lost it SEARCHes: wheel turned clearly towards that
@@ -134,6 +141,42 @@ class ControllerConfig:
     road_width_cm: float = 17.0  # road width used for that bound (K6 measured 17 cm; the detector does not measure it)
     racing_full_radius_cm: float = 30.0  # path radius at (or below) which the full shift is used (linear from straight)
     racing_window_cm: float = 15.0  # the path bend is measured on this much path from the target onwards
+    # Corner turn-in (2026-12-10, races 10-11: pure pursuit reached full lock only ~10 cm before a 90-degree corner;
+    # a car with a 12 cm radius plus 0.25 s of lag must start turning ~20 cm before it). Off by default.
+    corner_turn_in_cm: float | None = None  # a corner (path piece turned > corner_deg from the heading) closer than
+    #                                         this: ask at least part of the car's tightest curvature towards it
+    corner_deg: float = 40.0  # how sharply the path must turn away from the heading to count as a corner
+    corner_ramp_cm: float = 6.0  # the asked part goes 0 -> 1 (full lock) over this many cm closer to the corner
+    # Turn throttle boost (2026-12-11, real car: at low throttle and full lock the front wheels scrub and the car turns
+    # WIDE; more throttle at full lock = tighter circle). OFF by default; see controller_notes.md "Turn throttle boost".
+    turn_boost_speed: float | None = None  # % ; speed target at full lock while following a seen line, NOT capped by
+    #                                        the speed cap (set_max_speed / --speed) (None = off)
+    turn_boost_from: float = 35.0  # |wheel - 50| where the boost starts (linear ramp)...
+    turn_boost_full: float = 45.0  # ...and where it is complete (wheel 5 / 95)
+    turn_boost_accel: float = 300.0  # % per second while boosting (e.g. 30 -> 65 % in ~0.12 s); slowing down uses decel
+    search_min_speed: float | None = None  # % ; SEARCH / RETRY never slower than this (capped by the speed cap):
+    #                                        on the real car 20 % at full lock does not move it (None = off)
+    # S bends (2026-12-11, races 15/17/19/21b; controller_notes.md "S-bend failures"). ALL OFF BY DEFAULT.
+    s_anticipation: float = 0.0  # the path beyond the target bends the OTHER way than the pure-pursuit request (an S):
+    #                              add this fraction of that far bend to the request (0 = off; needs the radii or
+    #                              racing_shift, which compute the bend). The car unwinds and turns into the next bend
+    #                              earlier instead of first chasing the near part of the line
+    s_no_boost: bool = False  # no turn throttle boost while the path beyond the target bends the other way than the
+    #                           wheel (the full lock is then a correction, not a turn: more gas = over-rotation)
+    s_no_boost_k: float = 0.02  # 1/cm; how strong that opposite bend must be (radius 50 cm)
+    side_after_jump: bool = False  # True: frames ignored as a jump (HOLD) end the run of "line seen", so ONE frame
+    #                                accepted after a hold cannot flip the search side (bug seen in race 17)
+
+    # Road edges (2026-12-11; needs LaneDetectorConfig.edge_detection, which fills LaneEstimate.edges_ground). OFF by
+    # default; see docs/pilot/controller_notes.md "Road edges". The dashes stay the main target: the edge only nudges.
+    edge_margin_cm: float | None = None  # a solid edge closer than this sideways (cm, from the camera axis, edge points
+    #                                      at most edge_near_cm ahead): nudge the wheel away from it (None = off)
+    edge_near_cm: float = 15.0  # only edge points this close ahead count for the margin
+    edge_push_max: float = 12.0  # wheel points at most (reached when the car is ON the edge; 0 at the margin)
+    edge_push_rate: float = 40.0  # wheel points per second: the nudge never jumps from one frame to the next
+    edge_follow_offset_cm: float | None = None  # line lost but an edge seen: follow a path this far from the edge,
+    #                                             on the car's side of it, instead of the blind search (None = off)
+    edge_follow_range_cm: float = 30.0  # ...only an edge with a point this close to the car
 
     reacquire_s: float = 0.05  # after a loss a new line must stay at the same place this long (2-3 frames)...
     reacquire_against_s: float = 0.4  # ...or this long if it asks to turn the other way than the search
@@ -182,6 +225,22 @@ class ControllerConfig:
             raise ValueError("turn_min_speed must be in 0..100 (or None)")
         if not 0 <= self.racing_shift <= 1 or self.road_width_cm <= 0 or self.racing_full_radius_cm <= 0:
             raise ValueError("need 0 <= racing_shift <= 1, road_width_cm > 0 and racing_full_radius_cm > 0")
+        if self.corner_turn_in_cm is not None and (self.corner_turn_in_cm <= 0 or self.corner_ramp_cm <= 0
+                                                   or not 0 < self.corner_deg < 180):
+            raise ValueError("need corner_turn_in_cm > 0, corner_ramp_cm > 0 and 0 < corner_deg < 180")
+        if self.search_min_speed is not None and not 0 <= self.search_min_speed <= 100:
+            raise ValueError("search_min_speed must be in 0..100 (or None)")
+        if (self.edge_margin_cm is not None and self.edge_margin_cm <= 0) or self.edge_near_cm <= 0 \
+                or self.edge_push_max < 0 or self.edge_push_rate <= 0 or self.edge_follow_range_cm <= 0 \
+                or (self.edge_follow_offset_cm is not None and self.edge_follow_offset_cm <= 0):
+            raise ValueError("need edge_margin_cm > 0 (or None), edge_near_cm > 0, edge_push_max >= 0, edge_push_rate > 0, "
+                             "edge_follow_offset_cm > 0 (or None) and edge_follow_range_cm > 0")
+        if self.turn_boost_speed is not None and not 0 <= self.turn_boost_speed <= 100:
+            raise ValueError("turn_boost_speed must be in 0..100 (or None)")
+        if not 0 <= self.turn_boost_from < self.turn_boost_full <= 50 or self.turn_boost_accel <= 0:
+            raise ValueError("need 0 <= turn_boost_from < turn_boost_full <= 50 and turn_boost_accel > 0")
+        if not 0 <= self.s_anticipation <= 2 or self.s_no_boost_k < 0:
+            raise ValueError("need 0 <= s_anticipation <= 2 and s_no_boost_k >= 0")
         if self.racing_window_cm <= 0 or not 0 < self.tight_slow_from < 1:
             raise ValueError("need racing_window_cm > 0 and 0 < tight_slow_from < 1")
 
@@ -201,6 +260,12 @@ class ControlDebug:
     path_curvature: float = 0.0  # bend of the path from the target on, 1/cm (+ = right); only with racing / radii
     racing_cm: float = 0.0  # racing line: how far the target was moved sideways, cm (+ = right)
     tight: float = 0.0  # asked curvature / tightest curvature of the car on that side (only with the radii)
+    corner_cm: float = 0.0  # distance to the first corner of the path (0 = none seen; only with the corner turn-in)
+    edge_cm: float = 0.0  # sideways distance to the nearest edge (+ = on the right, 0 = none; only with edge_margin_cm)
+    edge_push: float = 0.0  # wheel points added by the edge nudge (- = left)
+    edge_follow: bool = False  # line lost, steering along an edge (edge_follow_offset_cm)
+    boost: float = 0.0  # turn throttle boost share, 0 (none) .. 1 (full turn_boost_speed); only with turn_boost_speed
+    far_k: float = 0.0  # bend of the path beyond the target, 1/cm (+ = right); only with racing / radii (S-bend options)
 
 
 def _clip(v: float, lo: float, hi: float) -> float:
@@ -300,6 +365,23 @@ def _direction(p: tuple[float, float], q: tuple[float, float]) -> float:
     return math.atan2(dx, -dy)
 
 
+def first_corner(ground: list[tuple[float, float]], corner_deg: float, step_cm: float = 3.0) -> tuple[float, int] | None:
+    """Distance (cm from the car) and side (-1 left, +1 right) of the first corner of the floor path, or None.
+
+    The path is cut into pieces of at least ``step_cm`` (as in :func:`_max_angle`); the corner is the start of the
+    first piece that points more than ``corner_deg`` away from the car's heading. Pure function (tests)."""
+    limit = math.radians(corner_deg)
+    anchor = ground[0]
+    for p in ground[1:]:
+        df, dr = p[0] - anchor[0], p[1] - anchor[1]
+        if df * df + dr * dr >= step_cm * step_cm:
+            a = math.atan2(dr, df)
+            if abs(a) > limit:
+                return math.hypot(*anchor), (1 if a > 0 else -1)
+            anchor = p
+    return None
+
+
 def _max_angle(ground: list[tuple[float, float]], step_cm: float = 3.0) -> float:
     """Largest angle (radians) between a piece of the floor path and the car's heading.
 
@@ -312,6 +394,40 @@ def _max_angle(ground: list[tuple[float, float]], step_cm: float = 3.0) -> float
             best = max(best, abs(math.atan2(dr, df)))
             anchor = p
     return best
+
+
+def nearest_edge(edges: tuple, near_cm: float) -> float | None:
+    """Signed sideways distance (cm, + = right) of the nearest edge point at most ``near_cm`` ahead, or None."""
+    best = None
+    for line in edges:
+        for f, r in line:
+            if 0.0 < f <= near_cm and (best is None or abs(r) < abs(best)):
+                best = r
+    return best
+
+
+def edge_follow_path(edges: tuple, offset_cm: float, range_cm: float) -> list[tuple[float, float]]:
+    """Floor path ``offset_cm`` from the edge nearest the car (a point within ``range_cm``), on the car's side of it.
+
+    Assumes the car is on the road, so the road is on the car's side of the edge. [] when no edge is close enough.
+    Pure function (tests)."""
+    lines = [line for line in edges if len(line) >= 2]
+    if not lines:
+        return []
+    line = min(lines, key=lambda ln: min(math.hypot(*p) for p in ln))
+    i0 = min(range(len(line)), key=lambda i: math.hypot(*line[i]))
+    if math.hypot(*line[i0]) > range_cm:
+        return []
+    nf, nr = _normal_right(list(line), i0)
+    side = 1.0 if (-line[i0][0]) * nf + (-line[i0][1]) * nr > 0 else -1.0  # normal pointing towards the car
+    out = []
+    for i, (f, r) in enumerate(line):
+        nf, nr = _normal_right(list(line), i)
+        q = (f + side * offset_cm * nf, r + side * offset_cm * nr)
+        if q[0] > 0:
+            out.append(q)
+    out.sort(key=lambda q: math.hypot(*q))
+    return out
 
 
 class LaneController:
@@ -341,6 +457,12 @@ class LaneController:
         self._speed_at_loss = 0.0
         self._stopped_since = 0.0  # time of the automatic stop (retry steps are timed from it)
         self._side = 0  # -1 = line went to the left, +1 = right, 0 = unknown
+        self._corner_cm = 0.0  # distance to the first corner seen in the last frame (debug)
+        self._far_k = 0.0  # bend of the path beyond the target in the last frame, 1/cm (+ = right; S-bend options)
+        self._edge_push = 0.0  # current edge nudge, wheel points (rate-limited)
+        self._edge_cm = 0.0  # signed sideways distance to the nearest edge in the last frame (debug)
+        self._edge_following = False  # line lost, steering along an edge (debug)
+        self._edges: tuple = ()  # floor edges of the current frame (edge follow while lost)
 
     def set_max_speed(self, percent: float) -> None:
         """Change the speed cap at runtime (web app, D5). Clamped to 0..100."""
@@ -360,18 +482,51 @@ class LaneController:
             # The line jumped sideways: most likely another feature (kerb, arrow, other road). Ignore it:
             # keep the last steering for a short time (the real line is probably still there), then search.
             steer = None
+            if cfg.side_after_jump:
+                self._seen_since = None  # an ignored frame is not "line seen": the run of seen frames starts again
             if self.state == FOLLOW and self._ref_t is not None and timestamp - self._ref_t < cfg.jump_hold_s:
                 self._steer_towards(self._last_raw, dt)
                 self.debug = ControlDebug(HOLD, raw_wheel=self._last_raw)
                 return self._command()
+        self._edges = getattr(estimate, "edges_ground", ())
         if steer is not None:
             if self._seen_since is None:
                 self._seen_since = timestamp
+            if cfg.edge_margin_cm is not None:
+                steer = self._edge_nudge(steer, dt)
             self._follow(estimate, steer, timestamp, dt)
+            if cfg.edge_margin_cm is not None:
+                self.debug = replace(self.debug, edge_cm=self._edge_cm, edge_push=self._edge_push)
         else:
             self._seen_since = None
+            self._edge_push = self._towards(self._edge_push, 0.0, cfg.edge_push_rate * dt)
             self._lost(timestamp, dt)
         return self._command()
+
+    @staticmethod
+    def _towards(v: float, goal: float, step: float) -> float:
+        return goal if abs(goal - v) <= step else v + math.copysign(step, goal - v)
+
+    def _edge_nudge(self, steer: tuple, dt: float) -> tuple:
+        """Gentle push away from a road edge that is closer than edge_margin_cm (dashes seen).
+
+        Proportional to how far inside the margin the car is (0 at the margin, edge_push_max on the edge),
+        rate-limited, and only towards the side where the dashes (target point) are: it never steers the car past
+        the dashes, and it stops by itself once the car is back inside the margin."""
+        cfg = self.config
+        goal, self._edge_cm = 0.0, 0.0
+        r = nearest_edge(self._edges, cfg.edge_near_cm)
+        if r is not None:
+            self._edge_cm = r
+            inside = cfg.edge_margin_cm - abs(r)
+            push_side = -1.0 if r > 0 else 1.0  # away from the edge
+            if inside > 0 and steer[1] * push_side >= -0.5:  # the dashes are not on the edge's side
+                goal = push_side * cfg.edge_push_max * min(inside / cfg.edge_margin_cm, 1.0)
+        self._edge_push = self._towards(self._edge_push, goal, cfg.edge_push_rate * dt)
+        if self._edge_push == 0.0:
+            return steer
+        raw = _clip(steer[0] + self._edge_push, cfg.wheel_min, cfg.wheel_max)
+        return (raw,) + tuple(steer[1:])
 
     def _command(self) -> Command:
         """The Command of the current wheel and speed; the dead-zone compensation (if any) is applied here only,
@@ -486,10 +641,26 @@ class LaneController:
         if restarting:
             self._speed = min(cfg.restart_speed, target_speed)  # restart from a low speed, then ramp up
         accel = cfg.accel if cfg.accel_turning is None or ahead < 0.5 else cfg.accel_turning
+        boost = self.turn_boost(self._wheel)
+        if cfg.s_no_boost and self._far_k * (self._wheel - 50.0) < 0 and abs(self._far_k) >= cfg.s_no_boost_k:
+            boost = 0.0  # the line ahead turns the other way: this lock is a correction, more gas would over-rotate
+        if boost > 0.0 and cfg.turn_boost_speed > target_speed:
+            # Near full lock: more throttle makes the real car turn TIGHTER (front wheels no longer scrub). Raised
+            # quickly and above the speed cap on purpose; the cap still holds on straights and on the approach.
+            target_speed += boost * (cfg.turn_boost_speed - target_speed)
+            accel = max(accel, cfg.turn_boost_accel)
         self._ramp_speed(target_speed, dt, accel)
         self.debug = ControlDebug(FOLLOW, e, heading, bend, raw, (int(round(target[0])), int(round(target[1]))),
                                   ahead=ahead, visible_cm=visible, path_curvature=path_k, racing_cm=racing,
-                                  tight=tight)
+                                  tight=tight, corner_cm=self._corner_cm, boost=boost, far_k=self._far_k)
+
+    def turn_boost(self, wheel: float) -> float:
+        """Share of the turn throttle boost (0..1) for this requested wheel %: 0 below turn_boost_from points from 50,
+        1 from turn_boost_full on, linear between (no step). Always 0 when turn_boost_speed is None."""
+        cfg = self.config
+        if cfg.turn_boost_speed is None:
+            return 0.0
+        return _clip((abs(wheel - 50.0) - cfg.turn_boost_from) / (cfg.turn_boost_full - cfg.turn_boost_from), 0.0, 1.0)
 
     def _steering(
         self, est: LaneEstimate, width: int, height: int
@@ -519,7 +690,7 @@ class LaneController:
         (fwd, right), k = _point_at_distance(aim, look)
         target = pixels[min(k, len(pixels) - 1)]
         centre_right = right  # the jump check always uses the middle line, never the racing line
-        path_k, racing = 0.0, 0.0
+        path_k, racing, far_k = 0.0, 0.0, 0.0
         radii = cfg.min_radius_left_cm is not None or cfg.min_radius_right_cm is not None
         if cfg.racing_shift > 0 or radii:
             far_k = path_bend(aim, max(0, k - 1), cfg.racing_window_cm)  # bend from the target on
@@ -538,6 +709,28 @@ class LaneController:
                 nf, nr = _normal_right(aim, k)
                 fwd, right = fwd + racing * nf, right + racing * nr
         curvature = 2.0 * right / max(fwd * fwd + right * right, 1e-6)  # circle through the car and the target
+        self._far_k = far_k
+        if cfg.s_anticipation > 0 and far_k * curvature < 0:
+            # S bend: the line beyond the target turns the other way than the car is asked to. Pure pursuit alone keeps
+            # chasing the near part of the line (0.3-0.6 s too long in races 15/19/21b) and the car enters the next,
+            # opposite bend late, on the outside or over-rotated. Part of that far bend is added to the request.
+            curvature += cfg.s_anticipation * far_k
+        self._corner_cm = 0.0
+        if cfg.corner_turn_in_cm is not None:
+            # Corner turn-in: pure pursuit asks for 2*lateral/distance^2, so it reaches full lock only when the corner
+            # is very close. A car that cannot turn tighter than its radius, with a lag, must start before: when the
+            # corner is within corner_turn_in_cm, ask at least f x its tightest curvature towards it (f: 0 -> 1 over
+            # corner_ramp_cm); a pure-pursuit request the other way (a small correction) is dropped.
+            corner = first_corner(aim, cfg.corner_deg)
+            if corner is not None:
+                dist, side = corner
+                self._corner_cm = dist
+                f = _clip((cfg.corner_turn_in_cm - dist) / cfg.corner_ramp_cm, 0.0, 1.0)
+                if f > 0:
+                    kmax = self._max_curvature(side)
+                    if kmax is None:
+                        kmax = math.tan(math.radians(cfg.max_steer_deg)) / cfg.wheelbase_cm
+                    curvature = side * max(f * kmax, side * curvature)
         raw = _clip(self._curvature_to_wheel(curvature), cfg.wheel_min, cfg.wheel_max)
         if abs(raw - 50.0) < cfg.deadband:
             raw = 50.0
@@ -574,6 +767,7 @@ class LaneController:
     # ------------------------------------------------------------------ line lost
     def _lost(self, t: float, dt: float) -> None:
         cfg = self.config
+        self._edge_following = False
         if self.state == FOLLOW:
             self.state = SEARCH
             self._speed_at_loss = self._speed
@@ -586,8 +780,9 @@ class LaneController:
                 self._stopped_since = t
                 self._speed = 0.0  # automatic stop: always a real stop, whatever the decel limit
             else:
-                self._search_wheel(dt)
-                self._ramp_speed(min(cfg.search_speed, self._speed_at_loss, self.max_speed), dt)
+                if not self._follow_edge(dt):
+                    self._search_wheel(dt)
+                self._ramp_speed(self._search_target(), dt)
         if self.state in (STOPPED, RETRY):
             # A stopped car sees the same image forever: every retry_pause_s, move a little (retry_step_s).
             phase = (t - self._stopped_since) % (cfg.retry_pause_s + cfg.retry_step_s)
@@ -597,8 +792,33 @@ class LaneController:
             else:
                 self.state = RETRY
                 self._search_wheel(dt)
-                self._speed = min(cfg.search_speed, self.max_speed)
-        self.debug = ControlDebug(self.state, raw_wheel=self._wheel)
+                self._speed = self._search_target(retry=True)
+        self.debug = ControlDebug(self.state, raw_wheel=self._wheel, edge_follow=self._edge_following)
+
+    def _follow_edge(self, dt: float) -> bool:
+        """Line lost, an edge close to the car: steer (pure pursuit) along a path edge_follow_offset_cm from it."""
+        cfg = self.config
+        self._edge_following = False
+        if cfg.edge_follow_offset_cm is None or not self._edges:
+            return False
+        path = edge_follow_path(self._edges, cfg.edge_follow_offset_cm, cfg.edge_follow_range_cm)
+        if len(path) < 2:
+            return False
+        (fwd, right), _ = _point_at_distance(path, cfg.lookahead_cm)
+        raw = _clip(self._curvature_to_wheel(2.0 * right / max(fwd * fwd + right * right, 1e-6)),
+                    cfg.wheel_min, cfg.wheel_max)
+        self._steer_towards(raw, dt)
+        self._edge_following = True
+        return True
+
+    def _search_target(self, retry: bool = False) -> float:
+        """Speed while searching (never faster than at the loss) or in a retry step; search_min_speed is a floor."""
+        cfg = self.config
+        speed = min(cfg.search_speed, self.max_speed) if retry else min(cfg.search_speed, self._speed_at_loss,
+                                                                         self.max_speed)
+        if cfg.search_min_speed is not None:
+            speed = max(speed, min(cfg.search_min_speed, self.max_speed))
+        return speed
 
     def _search_wheel(self, dt: float) -> None:
         """Turn clearly towards the side where the line went (straight on if it was going straight)."""

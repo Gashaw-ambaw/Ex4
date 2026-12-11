@@ -242,6 +242,79 @@ found. About 160 lecturer frames (~2 %) now give a path > 40 px away from the ol
 a visual check of 48 runs found both better and worse cases (wrong: 4:377, 5:125, 5:754, short
 border pieces; better: 4:212, 4:297, 5:400, 5:606).
 
+## Solid road edges (real-car profile, 2026-12-11)
+
+**Problem** (races 10-17 on track1, our copy of the lecturer's sheet). Open-loop replay of the originals at camera
+pitch −2.3° (scratch `outputs/vision_edges/`, not committed). There are three kinds of failure:
+- **Far, thin edge lines broken into pieces** (blur, low contrast). The pieces are dash-sized and the gaps are only
+  faintly dark, so they passed `max_gap_darkness` and were chained. Examples: essai11 25-27 s (frames 664-694) and
+  41-42.5 s (1039-1090); essai9 and essai8 too.
+- **The car is already outside the road.** The chain takes the dashes beyond the edge (essai11 9-11 s), or a pen mark
+  plus a blob at the sheet border (essai10 from 7.4 s, essai11 6.3-6.7 s).
+- **At the windows reported for essai15 (8-12 s) and essai17 (8.2-9.5 s) the yellow line IS on the dashes**, in the live
+  overlay and in the replay. There the car leaves because it does not turn enough (full lock, speed 30 %): the road
+  edge is the next thing in view, but the detector did not follow it.
+
+**Detection** (`LaneDetectorConfig.edge_detection`, off by default, on in `REAL_CAR_DETECTOR`):
+1. A second, looser line mask from the same black-hat: response > 12 and ≥ 0.15 × the local background (the dash
+   mask uses 0.35). Only pixels whose local background is ≥ 0.7 × the track brightness count, so a far edge does
+   not merge with the room beyond the sheet. The loose mask joins the pieces of a solid line; between two dashes
+   there is white sheet, so dashes stay apart.
+2. A component of it is a **solid line** if all of these hold:
+   - it does not touch the top of the region (the room);
+   - it is ≥ 15 cm long on the floor (camera model, main direction; dashes ≤ 10 cm; near the car only ~20-25 cm of an
+     edge is in view);
+   - its median local background is ≥ 0.8 × the track brightness;
+   - its darkest 20 % of pixels are ≤ 0.6 × the track brightness (far lines are blurred, so not the median);
+   - ≥ 90 % of a 3 px ring around it is light sheet (at the sheet border one side is the floor).
+3. Its centre line (middle of each run of pixels per column or row, chained greedily from the bottom, sideways jumps
+   cost 3×) is returned as polylines:
+   - `LaneEstimate.edges`: image points, for drawing;
+   - `LaneEstimate.edges_ground`: floor cm, for the controller.
+
+   Both are also filled when the line is lost.
+
+**Never a dash, and never across an edge:**
+- a blob lying on a solid line is not a dash (`edge_reject_dashes`);
+- a step between two dashes that passes over a solid line is not allowed (two different roads);
+- a chain whose nearest dash is separated from the car by a solid line loses `edge_cross_penalty` (4) points of
+  score. This is a penalty, not a ban: a car already outside the road still sees the dashes across the edge.
+
+**Overlay.** `LanePilot.process` returns a `PilotOutputWithEdges` when edges are on. It is a `PilotOutput` (the
+contract is unchanged) with an extra `edges` field. `draw_overlay` draws those edges in red, under the yellow line.
+WORLD's `race.py` therefore draws them without any change.
+
+**Replay** (`real_car_config`, dead zone 5, speed cap = the CSV's maximum; "edge-chain" = most of the chained dashes
+lie on a loose-mask component > 18 cm, my own check, without the new filters; ESTIMATE):
+
+| Race | Window | Followed in the window | Edge-chain, whole race, before → after | Found, whole race, before → after |
+|---|---|---|---|---|
+| essai10 | 7-9 s | car outside the road; pen mark + sheet border (both) | 0.7 → 1.3 % (2 → 4 frames) | 68.8 → 71.1 % |
+| essai11 | 9-14 s | dashes across the edge (car outside the road), both | **10.2 → 3.5 %** (83 → 26 frames) | 51.2 → 46.3 % |
+| essai15 | 8-12 s | dashes (both); 0 edge frames | 1.7 → 0.4 % (20 → 5) | 74.0 → 72.2 % |
+| essai17 | 8.2-9.5 s | dashes (both); 0 edge frames | 0.4 → 0 % (1 → 0) | 57.6 → 57.1 % |
+
+Other races (detector only, `outputs/vision_edges/compare.py`):
+- edge-chain essai9 5.4 → 3.3 %, essai8 1.3 → 0.2 %;
+- found % changes by at most −1.8 points;
+- essai1-6 of 2026-12-09 do not change.
+
+The lecturer's videos 4-8 lose at most 0.3 points of found %.
+
+**The default detector is unchanged**: frame by frame identical to the committed one on 5.mp4, 8.mp4, essai11 and
+essai17 (5,006 frames; `outputs/vision_edges/same.py`).
+
+**Remaining failures:**
+- the chains left in essai11 at 41-42 s: the car faces the far edge, and 2-3 blobs at the right image border are
+  still chained;
+- some thick near edges in shadow are missed (essai11 700);
+- the sheet border is taken as an edge when the car is off the sheet (essai15 1100);
+- a far edge merged with a far dash row is drawn as a zig-zag red line (cosmetic).
+
+Tests: `tests/pilot/test_road_edges.py`. Synthetic floor images cover: edges on both sides with the dashes still
+followed; edges off by default; edges reported when the line is lost; a broken solid line (chained before, rejected
+now); dashes beyond an edge (followed before, not now); config validation; time.
+
 ## Known failures (frame numbers)
 
 - **False positive when the car is handled:** 5:837 (a hand in front of the camera, conf 0.75),
