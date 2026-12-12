@@ -277,6 +277,27 @@ def test_race_sim_real_pilot_is_the_same_as_on_the_car(tmp_path, monkeypatch):
     assert config.controller.turn_boost_speed == 60
 
 
+def test_race_car_frame_timeout_reaches_the_camera(tmp_path, monkeypatch):
+    from src.world import car
+
+    video = tmp_path / "v.mp4"
+    write_video(video, 20)
+    seen = spy_race(monkeypatch)
+    command = ["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)]
+    run.main(command)
+    assert seen["source"].timeout_s == car.FRAME_TIMEOUT_S  # without the option: D41's 1.0 s
+    run.main([*command, "--frame-timeout", "3"])
+    assert seen["source"].timeout_s == 3
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "11", "nan", "inf"])
+def test_impossible_frame_timeouts_are_rejected(bad, capsys):
+    # The car may keep driving while we wait for a frame, so the wait has an upper limit.
+    with pytest.raises(SystemExit):
+        run.parse_args(["race", "--source", "car", "--frame-timeout", bad])
+    assert "argument --frame-timeout" in capsys.readouterr().err
+
+
 def test_race_car_name_says_the_pilot_options():
     args = run.parse_args(["race", "--source", "car", "--speed", "30", "--pilot", "real", "--turn-gas", "60",
                            "--dead-zone", "5"])

@@ -3,13 +3,14 @@ Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outp
        python run.py race --source sim [--speed 15] [--seed 1] [--max-frames 1200] [--name ...] [--out outputs/races] [SIM]
        SIM = [--track k6] [--car stock|real] [--radius cm] [--delay-ms ms] [--dead-zone pts] [--turn-loss 0..1]
              [--pilot default|real] [--turn-gas %]  (--dead-zone here = the simulated car)
-       python run.py race --source car [--speed 100] [--pilot default|real] [--turn-gas 60] [--dead-zone 5] [--throttle-max 0x96] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
+       python run.py race --source car [--speed 100] [--pilot default|real] [--turn-gas 60] [--dead-zone 5] [--throttle-max 0x96] [--frame-timeout 1.0] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
        python run.py probe --throttle 0x90 [--steer 0x80] [--seconds 2] [--car-ip ...] [--car-port ...]  (car day)"""
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
+import math
 import sys
 import time
 from datetime import date
@@ -68,7 +69,7 @@ def number_arg(kind, low, high=None, low_ok=True):
 
     def parse(text: str):
         value = kind(text)
-        if value < low or (value == low and not low_ok) or (high is not None and value > high):
+        if not math.isfinite(value) or value < low or (value == low and not low_ok) or (high is not None and value > high):
             raise argparse.ArgumentTypeError(f"{text} is outside the allowed range")
         return value
 
@@ -124,6 +125,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--video", default=None, help="video file instead of the car camera (test without the car)")
     race.add_argument("--throttle-max", type=throttle_max_arg, default=None,
                       help="throttle byte at speed 100 %% in hex, 0x8E .. 0xC0 (default 0x96, measured on car day)")
+    race.add_argument("--frame-timeout", type=number_arg(float, 0, 10, low_ok=False), default=None,
+                      help="car only: seconds without a new frame before STOP (default 1.0, max 10; the car is blind meanwhile)")
     add_sim_options(race)
     probe = sub.add_parser("probe", help="car day: send raw steering/throttle bytes for a few seconds, then STOP")
     probe.add_argument("--throttle", type=throttle_arg, required=True, help="throttle byte in hex, 0x80 (stop) .. 0xC0")
@@ -244,11 +247,13 @@ def run_race_cmd(args: argparse.Namespace) -> int:
     else:
         from src.world import car
 
+        # None = D41's default (1.0 s). Longer survives WiFi jumps but the car drives blind for that long.
+        timeout_s = args.frame_timeout or car.FRAME_TIMEOUT_S
         if args.video:
             # Dry run without the car: the file plays at its own frame rate, like the camera would.
-            source = car.CarFrameSource(url=args.video, pace_fps=True)
+            source = car.CarFrameSource(url=args.video, pace_fps=True, timeout_s=timeout_s)
         else:
-            source = car.CarFrameSource(url=car.RTSP_URL)
+            source = car.CarFrameSource(url=car.RTSP_URL, timeout_s=timeout_s)
         fps = source.fps  # the rate the stream reports (fallback 25), so the videos play at real speed
         print(f"fps={fps:g} (from the stream; 25 if it reports none). On car day compare with frames / seconds.")
         # A --video dry run must not drive the real car (the laptop may be on the car WiFi): default to the laptop itself.
