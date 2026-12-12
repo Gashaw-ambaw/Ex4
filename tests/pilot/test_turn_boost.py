@@ -104,7 +104,9 @@ def test_boost_is_applied_quickly_and_dropped_quickly() -> None:
 
 
 def test_no_boost_while_the_line_is_lost() -> None:
-    ctrl = LaneController(ControllerConfig(**BOOST))
+    """search_boost off (the controller default): the search keeps the capped search floor. The real-car profile turns
+    search_boost on since race 23 (tests/pilot/test_essai23.py)."""
+    ctrl = LaneController(ControllerConfig(**dict(BOOST, search_boost=False)))
     ctrl.set_max_speed(30)
     t = 0.0
     for _ in range(150):

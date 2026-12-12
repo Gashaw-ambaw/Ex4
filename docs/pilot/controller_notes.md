@@ -727,6 +727,130 @@ Commands (Windows: `.venv\Scripts\python ...`):
 ``` Not track-specific: the boost depends only on the wheel command, the fix only on the
 line-seen timing.
 
+## essai23 analysis, 2026-12-12
+
+Race: `--real-profile --throttle-max 0xA0 --speed 30 --turn-gas 70 --frame-timeout 3 --dead-zone 5` (0x93 on
+straights, 0x9B near full lock), track1. Sources: the CSV, the FPV video replayed through the pilot (scratch
+`outputs/s_bend/replay.py`; the replay matches the CSV within ±2 points on 89 % of the frames), and an overhead
+phone video of the same run (car tracked by its blue LEDs, scratch `outputs/essai23/`). **Clock:** phone time ≈
+race time + 3.45 s (±0.2 s; the car LEDs light up at phone 3.7 s). The phone started *before* the race clock.
+
+**Timeline** (race time = CSV time; positions from the overhead video):
+
+| Race time | Where (overhead) | Pilot (replay) |
+|---|---|---|
+| 0.1-3.2 | right side, going up, between the dashes and the outer line | FOLLOW, wheel 40-53, speed 21-29 |
+| 3.2-4.3 | corner 1 (top right) | corner seen at 22-33 cm; full left from 3.76 with the boost (70); the path asks 1.1-3.9 × the car's tightest curvature (`tight`): the corner is sharper than the car |
+| 4.36-4.59 | corner 1 exit, the car reaches the **outer** line of the top straight | line lost (dashes out of view on the left); search full left, 54 → 30 % |
+| 4.62-5.4 | crosses the top straight towards the **inner** line, pointing down-left | FOLLOW: line 10 cm to the left → full left + boost to 4.85, still left (4-18) until 5.3: overshoot |
+| 5.4-6.2 | inner half of the top straight, straightens to heading west | FOLLOW, right 55-91 (boost 0.3-0.5, speed 40-48 at 5.69-5.88). The yellow line "bends right" in the image only because the car points ~25° left of the road; the dashes are the right ones (top straight) |
+| 6.05-6.82 | corner 2 (top left) | corner seen at 15-19 cm; wheel 49 → 23 by 6.42, full left + boost 6.48-6.82: late, the car was pointing outwards after the right correction |
+| 6.85-7.96 | out of corner 2 on the **outer (faint grey) line** of the left side, heading south | line lost (dashes out of view on the left). SEARCH full left at **30 % = 0x93 (no boost while searching)**: the overhead video gives a ~17-18 cm circle (filmed at 0x9A: ~12 cm). 6.85-7.42 edge follow along the faint outer line (also full left) |
+| **7.98-8.9** | the faint outer line turns east (first, left bend of the S) right in front of the car; the car **crosses it into the off-road pocket** inside the S (≈ 8.3-8.5) | **edge follow on a far edge**: the only edge seen is 20-30 cm ahead, across the pocket (the edge of the S's return leg). Following it 6.5 cm "on the car's side" **unwinds the full-left search** to wheel 12-41 for 0.9 s |
+| 8.9-9.2 | in the pocket | edge follow full right (75-98) |
+| 9.21-9.7 | rejoins the road on the S's return leg (≈ 9.7): **the right U-turn of the S is skipped** | FOLLOW the dashes of the return leg, seen across the pocket |
+| 9.7-12.4 | down the left side, bottom-left corner | FOLLOW; 11.46-12.38 full left + boost (line 5-7 cm left: the car outside) |
+| 12.45-12.78 | bottom straight; the car over-rotates and heads north-east across the dashes | wheel still 10-36 (left) for 0.35 s after the corner |
+| 12.81-12.96 | towards the inner line | **line lost although the dashes are in plain view**: motion-blurred while turning, they are too faint for the strict line mask (`min_contrast` / `min_dark_ratio`): 0-1 blob per frame, a chain needs 2. The solid edges are found correctly. Vision, see below |
+| 13.0-14.3 | crosses the inner line (≈ 13.2), the infield and the right road heading east; reaches the sheet's right edge ≈ 14.5 | short FOLLOW / SEARCH runs: full right + boost 13.0-13.35 (line 10 cm right), full left + boost 13.78-14.3 (too late) |
+| 14.35-20.8 | off the sheet | SEARCH; it turns **right** from 14.46 although the last lines were on the left (below); safety stop at 20.8 (8 s of search since 12.8), FOLLOW again at 21.4 (probably put back by hand), Ctrl+C 22.2 |
+
+**Why the car left the road at the S (race report: "at the second corner").** A chain, all **control**, no wrong line:
+1. Corner 1 is sharper than the car (`tight` up to 3.9): the car leaves it on the outer line, the line is lost, and
+   pure pursuit (12 cm target, line 10 cm to the side, 0.25 s lag) brings it back with an overshoot to the inner line.
+2. The right correction that follows points the car outwards just before corner 2: full left only at 6.48, late, so
+   the car comes out of corner 2 on the outer edge of the left side, with the dashes out of view.
+3. The search turns full left at the search throttle, 0x93. At full lock the car scrubs: ~17-18 cm circle instead of
+   ~12 cm at 0x9B. From the outer edge it cannot make the first (left) bend of the S, whose outer edge is tighter.
+4. Decisive frames 7.98-8.9 s: the edge follow takes the only edge in view, 20-30 cm away across the off-road pocket,
+   and unwinds the full-left search (wheel 0 → 12-41). The car drives straight over the faint outer line into the
+   pocket. The edge follow assumes that the edge belongs to the car's road. That is false for an edge further away
+   than one road width.
+
+Not the cause: the detector. The dashes followed before corner 2 are the top straight's (overlay and floor path).
+At 6.85 the dashes left the field of view, they were not rejected. The dashes found at 9.21 belong to another part
+of the track, but by then the car was already off the road.
+
+**The last corner (14.6 s, search to the right).** It was already too late: the car had left the road at 13.2 s and
+reached the sheet edge at about 14.5 s.
+- The search side was right because of **one** frame at 13.00 (FOLLOW, raw 100, a 2-dash line 4-6 cm to the right).
+- It set the side because the side was 0 just then: the last raw before the loss at 12.81 was 46, i.e. "straight".
+- The later left runs could not change it: 13.78-13.98 lasted 0.196 s, just under `search_reset_s` = 0.2 s, and the
+  others lasted 1-3 frames.
+
+Two other weak points at the end:
+- **Vision:** the motion-blurred dashes were too faint for the line mask (12.81-12.96).
+- **Control:** the full lock was held 0.35 s into the bottom straight, so the car over-rotated (12.45-12.78).
+
+These are left for later (see ISSUES of the 2026-12-12 report).
+
+**Earlier failures (15, 17, 19, 21b).**
+- Step 3 (search at the slow throttle) is the same physics as their "too wide in the S" cause. That analysis was about
+  FOLLOW at 0x93. Here the boost covers FOLLOW, but not the search.
+- Step 4 (edge follow on a far edge) does not appear before their departures:
+  - 15 and 17 ran without edges;
+  - in 19 the edge follow agreed with the search (full left);
+  - in 21b it only ran after the car had left the sheet (10.33 s on).
+- Replays of 19, 21b and 22 with the fix: the commands change only after their departures (19: from 20.97 s; 21b:
+  from 10.23 s; 22: no frame changes).
+
+**Fix (opt-in, real-car profile only; the controller defaults are unchanged).**
+
+| Option | Default | `REAL_CAR_CONTROL` | What it does |
+|---|---|---|---|
+| `search_boost` | False | True | While SEARCHING at (near) full lock, the turn throttle boost applies as when following (same ramp, `turn_boost_speed`). Without `--turn-gas` it does nothing. |
+| `edge_follow_range_cm` | 30 | 13 (= `road_width_cm`) | Edge follow only along an edge with a point within one road width of the car. |
+
+This changes the team's 2026-12-11 choice "no boost while the line is lost" (see "Turn throttle boost"):
+- Why it was there: more gas drives the car further from where the line was lost.
+- Race 23 shows the other side: at 0x93 the blind full-lock circle is so wide that the car cannot turn back.
+- The search still times out after `search_s` (8 s) and stops; RETRY steps stay slow.
+
+The trigger depends only on the wheel command and the edge distance (no track, room or lighting value).
+
+**Replay of essai23** with both options: the commands differ only while SEARCHING:
+- 4.36-4.69: speed 70 instead of 30-58;
+- 6.85-9.69: full left at 70 %, no unwinding at 7.98-8.9;
+- after 13.0 s (car already off the road).
+
+Every FOLLOW frame is unchanged. Open loop: the video does not react, so this shows *where* the decision changes,
+not the outcome.
+
+**Simulator** (scratch `outputs/s_bend/bench2.py`, "scrub" car model, track1, cap 30 %, `--turn-gas 70`, dead zone 5,
+seeds 1-5, 120 s; cells: clean laps / 5, laps / run, departures (sum), off-road time):
+
+| Car model | before (`--turn-gas 70`) | + `search_boost` | + range 13 | + both (new profile) |
+|---|---|---|---|---|
+| better (10.5 cm at 0x9A, dead zone 20 %) | 5/5, 1.0, 0, 0 s | 5/5, 0 | — | 5/5, 1.0, 0, 0 s |
+| middle (12 cm, dead zone 15 %) | 5/5, 1.0, 0, 0 s | 5/5, 0 | 5/5, 0 | 5/5, 1.0, 0, 0 s |
+| worse (13 cm, dead zone 22 %) | 0/5, 0.8, **22**, 104 s | 0/5, 1.0, **5**, 3 s | 0/5, 0.8, 19, 85 s | 0/5, 1.0, **5**, 3 s |
+| worse, `--turn-gas 65` | 0/5, 1.0, 12, 21 s | — | — | 0/5, 1.0, 12, 21 s |
+| road1, middle | 5/5, 31.2 s, 0 | 5/5, 0 | 5/5, 0 | 5/5, 31.2 s, 0 |
+| road1, worse | 1/5, 4 | — | — | 1/5, 4 (identical) |
+
+- In the middle model the line is never lost, so the search is never used and nothing changes (by construction).
+- In the worse model, which fails like the real car, `search_boost` turns 22 departures into 5. The range alone helps
+  a little (22 → 19). Where the one departure per seed that is left happens was not investigated. At `--turn-gas 65`
+  the fix changes nothing in this model (no search at full lock there); 70 with the fix (5) beats 65 (12).
+- `python run.py sim --track track1 --car real --pilot real --speed 30`: lap 18.4 s, 0 departures. That pilot has no
+  turn boost and no edges, so it is unchanged by construction.
+
+Tests: `tests/pilot/test_essai23.py`. They cover:
+- the search boost: off by default, needs the turn boost, full lock only, not when searching straight on, the 8 s
+  stop unchanged;
+- a far edge is ignored and no longer unwinds the search; a near edge is still followed;
+- the profile values.
+
+`test_turn_boost.py::test_no_boost_while_the_line_is_lost` now sets `search_boost=False` explicitly.
+
+**Next race** (same settings as essai23, the fix is in the profile):
+```
+.venv/bin/python outputs/car_test/race.py --real-profile --throttle-max 0xA0 --speed 30 --turn-gas 70 --frame-timeout 3 --dead-zone 5 --max-frames 1560 --name essai24
+```
+(Windows: `.venv\Scripts\python outputs\car_test\race.py ...`.) What to watch:
+- after corner 2, if the line is lost, the search should keep full left at 0x9B, with no unwinding;
+- film it from above again, starting the phone before the race.
+
 ## Limits
 
 - **The detector decides most failures now.** With the true dashes of the mat given to the same

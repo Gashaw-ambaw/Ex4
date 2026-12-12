@@ -60,6 +60,12 @@ REAL_CAR_CONTROL = dict(
     # jump hold flipped the search side in race 17 (searched right, the line had gone left). Neutral in the simulator.
     side_after_jump=True,
     # s_anticipation / s_no_boost stay OFF: tried for the S bends, slightly worse in the simulator (same notes).
+    # Race 23 (2026-12-12, controller_notes.md "essai23 analysis"): left the road at the start of the S.
+    search_boost=True,  # line lost at full lock: same turn throttle as when following (only with --turn-gas). At the
+    #                     search throttle (0x93) the car scrubbed on a ~17 cm circle and could not turn back to the line
+    edge_follow_range_cm=13.0,  # edge follow only along an edge within one road width of the car (was 30): in race 23
+    #                             the only edge seen was 20-30 cm away, across the off-road pocket of the S, and following
+    #                             it unwound the full-lock search for 0.9 s, straight off the road
 )
 
 # Detector values for the REAL car (2026-12-11): find the solid road edges, never chain them as dashes, prefer

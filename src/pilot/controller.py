@@ -166,6 +166,9 @@ class ControllerConfig:
     s_no_boost_k: float = 0.02  # 1/cm; how strong that opposite bend must be (radius 50 cm)
     side_after_jump: bool = False  # True: frames ignored as a jump (HOLD) end the run of "line seen", so ONE frame
     #                                accepted after a hold cannot flip the search side (bug seen in race 17)
+    search_boost: bool = False  # True (needs turn_boost_speed): the turn throttle boost also applies while SEARCHING
+    #                             at full lock. At the slow search throttle the real car scrubs and circles wide (race
+    #                             23: ~17 cm instead of ~12 cm), so it could not turn back towards a line lost in a bend
 
     # Road edges (2026-12-11; needs LaneDetectorConfig.edge_detection, which fills LaneEstimate.edges_ground). OFF by
     # default; see docs/pilot/controller_notes.md "Road edges". The dashes stay the main target: the edge only nudges.
@@ -768,6 +771,7 @@ class LaneController:
     def _lost(self, t: float, dt: float) -> None:
         cfg = self.config
         self._edge_following = False
+        boost = 0.0
         if self.state == FOLLOW:
             self.state = SEARCH
             self._speed_at_loss = self._speed
@@ -782,7 +786,14 @@ class LaneController:
             else:
                 if not self._follow_edge(dt):
                     self._search_wheel(dt)
-                self._ramp_speed(self._search_target(), dt)
+                target, accel, boost = self._search_target(), None, 0.0
+                if cfg.search_boost:
+                    boost = self.turn_boost(self._wheel)
+                    if boost > 0.0 and cfg.turn_boost_speed > target:
+                        # Full lock while searching is a turn too: same throttle as when following (tighter circle).
+                        target += boost * (cfg.turn_boost_speed - target)
+                        accel = max(cfg.accel, cfg.turn_boost_accel)
+                self._ramp_speed(target, dt, accel)
         if self.state in (STOPPED, RETRY):
             # A stopped car sees the same image forever: every retry_pause_s, move a little (retry_step_s).
             phase = (t - self._stopped_since) % (cfg.retry_pause_s + cfg.retry_step_s)
@@ -793,7 +804,8 @@ class LaneController:
                 self.state = RETRY
                 self._search_wheel(dt)
                 self._speed = self._search_target(retry=True)
-        self.debug = ControlDebug(self.state, raw_wheel=self._wheel, edge_follow=self._edge_following)
+        self.debug = ControlDebug(self.state, raw_wheel=self._wheel, edge_follow=self._edge_following,
+                                  boost=boost if self.state == SEARCH else 0.0)
 
     def _follow_edge(self, dt: float) -> bool:
         """Line lost, an edge close to the car: steer (pure pursuit) along a path edge_follow_offset_cm from it."""
