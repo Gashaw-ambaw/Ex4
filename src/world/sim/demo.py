@@ -41,9 +41,11 @@ def demo_frame(frame: Frame, out: PilotOutput, sim: Simulator) -> np.ndarray:
     return np.hstack([camera, map_view(sim.track, sim.path, camera.shape[0])])
 
 
-def record_demo(pilot: Pilot, out_path: Path, params: SimParams | None = None, max_frames: int = 1200) -> RunScore:
-    """Drive once and write every step to an mp4 file. 1200 frames = 60 s at 20 Hz, the lap limit."""
-    sim = Simulator(params or SimParams())
+def record_demo(pilot: Pilot, out_path: Path, params: SimParams | None = None, max_frames: int = 1200,
+                track: Track | None = None) -> RunScore:
+    """Drive once and write every step to an mp4 file. 1200 frames = 60 s at 20 Hz, the lap limit.
+    track = None means the K6 mat."""
+    sim = Simulator(params or SimParams(), track)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     writer = None  # opened at the first frame, when the frame size is known

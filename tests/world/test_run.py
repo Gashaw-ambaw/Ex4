@@ -277,3 +277,81 @@ def test_race_prints_why_it_ended(tmp_path, capsys):
     write_video(video, 30)
     run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
     assert "race ended: end of stream (STOP sent)" in capsys.readouterr().out
+
+
+# --- choosing the simulator track, car and pilot ---
+
+
+def test_sim_options_default_to_todays_setup():
+    args = run.parse_args(["sim"])
+    assert (args.track, args.car, args.pilot) == ("k6", "stock", "default")
+    assert args.out.name == "demo_s15_seed1.mp4"  # the name of the demo does not change
+
+
+def test_sim_file_names_say_what_was_changed():
+    options = ["--track", "track1", "--car", "real", "--radius", "14", "--pilot", "real"]
+    assert run.parse_args(["sim", *options]).out.name == "demo_track1_realcar_r14_realpilot_s15_seed1.mp4"
+    assert run.parse_args(["race", "--source", "sim", *options]).name == "sim_track1_realcar_r14_realpilot_s15_seed1"
+    options = ["--delay-ms", "400", "--dead-zone", "5", "--turn-loss", "0.5"]
+    assert run.parse_args(["sim", *options]).out.name == "demo_d400_dz5_loss0.5_s15_seed1.mp4"
+
+
+def test_unknown_track_is_rejected_with_the_list_of_tracks(capsys):
+    with pytest.raises(SystemExit):
+        run.parse_args(["sim", "--track", "nowhere"])
+    err = capsys.readouterr().err
+    assert "nowhere" in err and "track1" in err
+
+
+@pytest.mark.parametrize("option", [["--radius", "0"], ["--radius", "-3"], ["--delay-ms", "-1"],
+                                    ["--dead-zone", "50"], ["--turn-loss", "1.5"]])
+def test_impossible_car_values_are_rejected(option, capsys):
+    with pytest.raises(SystemExit):
+        run.parse_args(["sim", *option])
+    assert f"argument {option[0]}" in capsys.readouterr().err  # rejected for its value, not as an unknown option
+
+
+@pytest.mark.parametrize("option", [["--track", "k6"], ["--car", "real"], ["--pilot", "real"], ["--radius", "12"],
+                                    ["--delay-ms", "0"], ["--dead-zone", "0"], ["--turn-loss", "0"]])
+def test_simulator_options_are_an_error_on_the_real_car(option, capsys):
+    with pytest.raises(SystemExit):
+        run.parse_args(["race", "--source", "car", *option])
+    assert f"{option[0]} works only with --source sim" in capsys.readouterr().err
+
+
+def test_sim_builds_the_chosen_track_car_and_pilot(tmp_path, monkeypatch):
+    import src.world.sim.demo as demo
+    from src.pilot.ground import CameraModel
+    from src.pilot.lane_pilot import REAL_CAR_CONTROL
+    from src.world.sim.loop import RunScore
+    from src.world.sim.params import steer_deg_for_radius
+
+    seen = {}
+
+    def fake_record_demo(pilot, out_path, params=None, max_frames=1200, track=None):
+        seen.update(pilot=pilot, params=params, track=track)
+        return RunScore()
+
+    monkeypatch.setattr(demo, "record_demo", fake_record_demo)
+    run.main(["sim", "--track", "track1", "--car", "real", "--radius", "14", "--delay-ms", "400", "--pilot", "real",
+              "--out", str(tmp_path / "x.mp4")])
+    params, config = seen["params"], seen["pilot"].config
+    assert seen["track"].name == "track1"
+    assert params.max_steer_deg == steer_deg_for_radius(params.wheelbase_cm, 14.0)  # --radius wins over --car real
+    assert params.cmd_delay_ms == 400  # --delay-ms wins too
+    assert (params.steer_dead_zone, params.turn_speed_loss) == (10.0, 0.12)  # the rest of the real car stays
+    assert config.controller.min_radius_left_cm == REAL_CAR_CONTROL["min_radius_left_cm"]
+    assert config.controller.camera.pitch_deg == CameraModel().pitch_deg  # the simulator's camera, not the car's
+
+
+def test_race_sim_uses_the_chosen_track_and_car(tmp_path, monkeypatch):
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "sim", "--track", "road1", "--car", "real", "--out", str(tmp_path)])
+    sim = seen["source"].sim
+    assert sim.track.name == "road1" and sim.p.cmd_delay_ms == 250
+
+
+def test_sim_runs_the_real_car_on_another_track(tmp_path):
+    out = tmp_path / "demo.mp4"
+    score = run.main(["sim", "--track", "track1", "--car", "real", "--max-frames", "3", "--out", str(out)])
+    assert out.exists() and score.frames == 3

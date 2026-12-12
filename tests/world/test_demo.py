@@ -7,6 +7,7 @@ from src.common import Command, Frame, Pilot, PilotOutput
 from src.world.sim.demo import demo_frame, map_view, record_demo
 from src.world.sim.params import SimParams
 from src.world.sim.simulator import Simulator
+from src.world.sim.track import Track
 
 FAST = SimParams(supersample=1)  # coarser rendering: these tests only check sizes and the file
 
@@ -52,3 +53,9 @@ def test_record_demo_writes_one_video_frame_per_step(tmp_path):
     count = int(video.get(cv2.CAP_PROP_FRAME_COUNT))
     video.release()
     assert count == 5
+
+
+def test_record_demo_drives_the_given_track(tmp_path):
+    track = Track(FAST, name="track1")
+    score = record_demo(FixedPilot(), tmp_path / "demo.mp4", FAST, max_frames=2, track=track)
+    assert score.frames == 2 and score.checkpoints_total == len(track.checkpoints) != len(Track(FAST).checkpoints)

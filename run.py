@@ -1,6 +1,7 @@
 """The single entry point of the project (D28): `sim` records a simulator demo, `race` records a race (D22).
-Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outputs/sim/demo_s15_seed1.mp4]
-       python run.py race --source sim [--speed 15] [--seed 1] [--max-frames 1200] [--name ...] [--out outputs/races]
+Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outputs/sim/demo_s15_seed1.mp4] [SIM]
+       python run.py race --source sim [--speed 15] [--seed 1] [--max-frames 1200] [--name ...] [--out outputs/races] [SIM]
+       SIM = [--track k6] [--car stock|real] [--pilot default|real] [--radius cm] [--delay-ms ms] [--dead-zone pts] [--turn-loss 0..1]
        python run.py race --source car [--speed 100] [--throttle-max 0x96] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
        python run.py probe --throttle 0x90 [--steer 0x80] [--seconds 2] [--car-ip ...] [--car-port ...]  (car day)"""
 
@@ -53,6 +54,50 @@ def steer_arg(text: str) -> int:
     return hex_byte(text, STEER_LEFT, STEER_RIGHT)  # the lecturer's full left .. full right
 
 
+def track_arg(name: str) -> str:
+    from src.world.sim.track import available_tracks  # a track built with build_track is found by its folder
+
+    if name not in available_tracks():
+        raise argparse.ArgumentTypeError(f"no track '{name}' (available: {', '.join(available_tracks())})")
+    return name
+
+
+def number_arg(kind, low, high=None, low_ok=True):
+    """An argparse type: a number >= low (> low when low_ok is False) and, if given, <= high."""
+
+    def parse(text: str):
+        value = kind(text)
+        if value < low or (value == low and not low_ok) or (high is not None and value > high):
+            raise argparse.ArgumentTypeError(f"{text} is outside the allowed range")
+        return value
+
+    parse.__name__ = "number"  # argparse uses it in "invalid number value"
+    return parse
+
+
+# Simulator-only options. None = not given, so a car race can refuse them; the defaults are filled in after parsing.
+SIM_OPTIONS = ("track", "car", "pilot", "radius", "delay_ms", "dead_zone", "turn_loss")
+
+
+def add_sim_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--track", type=track_arg, default=None, help="simulator track, any built one (default k6)")
+    parser.add_argument("--car", choices=["stock", "real"], default=None, help="simulated car (default stock)")
+    parser.add_argument("--pilot", choices=["default", "real"], default=None, help="A's pilot settings (default: default)")
+    parser.add_argument("--radius", type=number_arg(float, 0, low_ok=False), default=None, help="turn radius, cm")
+    parser.add_argument("--delay-ms", type=number_arg(int, 0), default=None, help="command delay, ms")
+    parser.add_argument("--dead-zone", type=number_arg(float, 0, 49), default=None, help="steering dead zone, wheel points")
+    parser.add_argument("--turn-loss", type=number_arg(float, 0, 1), default=None, help="speed lost at full lock, 0..1")
+
+
+def sim_tag(args: argparse.Namespace) -> str:
+    """The changed simulator options, for file names: "" when everything is at its default."""
+    parts = [args.track if args.track != "k6" else "", "realcar" if args.car == "real" else ""]
+    for value, prefix in ((args.radius, "r"), (args.delay_ms, "d"), (args.dead_zone, "dz"), (args.turn_loss, "loss")):
+        parts.append("" if value is None else f"{prefix}{value:g}")
+    parts.append("realpilot" if args.pilot == "real" else "")
+    return "".join(f"_{p}" for p in parts if p)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Ex4 entry point (D28).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -61,6 +106,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     sim.add_argument("--seed", type=int, default=1, help="image noise seed (default 1)")
     sim.add_argument("--max-frames", type=int, default=1200, help="1200 = 60 s at 20 Hz (default)")
     sim.add_argument("--out", type=Path, default=None, help="video file (default outputs/sim/demo_s<speed>_seed<seed>.mp4)")
+    add_sim_options(sim)
     race = sub.add_parser("race", help="run a race and record the original and the overlay video")
     race.add_argument("--source", choices=["sim", "car"], required=True, help="where frames come from")
     race.add_argument("--speed", type=int, default=15, help="max speed in %% (default 15)")
@@ -74,6 +120,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--video", default=None, help="video file instead of the car camera (test without the car)")
     race.add_argument("--throttle-max", type=throttle_max_arg, default=None,
                       help="throttle byte at speed 100 %% in hex, 0x8E .. 0xC0 (default 0x96, measured on car day)")
+    add_sim_options(race)
     probe = sub.add_parser("probe", help="car day: send raw steering/throttle bytes for a few seconds, then STOP")
     probe.add_argument("--throttle", type=throttle_arg, required=True, help="throttle byte in hex, 0x80 (stop) .. 0xC0")
     probe.add_argument("--steer", type=steer_arg, default=0x80, help="steering byte in hex, 0x40 (left) .. 0xC0 (right), default 0x80")
@@ -81,9 +128,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     probe.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
     probe.add_argument("--car-port", type=port_arg, default=None, help="car UDP control port (default 23458)")
     args = parser.parse_args(argv)
-    # Default names, filled in after parsing because they depend on speed and seed.
+    if args.command == "race" and args.source == "car":
+        for name in SIM_OPTIONS:
+            if getattr(args, name) is not None:
+                parser.error(f"--{name.replace('_', '-')} works only with --source sim")
+    if args.command in ("sim", "race"):
+        args.track, args.car, args.pilot = args.track or "k6", args.car or "stock", args.pilot or "default"
+    # Default names, filled in after parsing because they depend on speed, seed and the simulator options.
     if args.command == "sim" and args.out is None:
-        args.out = SIM_OUT / f"demo_s{args.speed}_seed{args.seed}.mp4"
+        args.out = SIM_OUT / f"demo{sim_tag(args)}_s{args.speed}_seed{args.seed}.mp4"
     if args.command == "race" and args.video and args.car_ip not in (None, "127.0.0.1", "localhost"):
         # A recorded video must never steer the real car (a car-day command line with --video added would move it).
         parser.error("--video is a dry run: --car-ip may only be the laptop itself (127.0.0.1)")
@@ -93,21 +146,49 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.throttle_max = THROTTLE_MAX
     if args.command == "race" and args.name is None:
         # The seed only matters in the simulator.
-        args.name = f"sim_s{args.speed}_seed{args.seed}" if args.source == "sim" else f"car_s{args.speed}"
+        args.name = f"sim{sim_tag(args)}_s{args.speed}_seed{args.seed}" if args.source == "sim" else f"car_s{args.speed}"
     return args
+
+
+def sim_world(args: argparse.Namespace):
+    """The simulator settings and the track that the options ask for."""
+    from src.world.sim.params import SimParams, real_car_params, steer_deg_for_radius
+    from src.world.sim.track import Track
+
+    params = real_car_params() if args.car == "real" else SimParams()
+    changes = {"seed": args.seed}  # a value given on the command line wins over the car's value
+    if args.radius is not None:
+        changes["max_steer_deg"] = steer_deg_for_radius(params.wheelbase_cm, args.radius)
+    for field, value in (("cmd_delay_ms", args.delay_ms), ("steer_dead_zone", args.dead_zone),
+                         ("turn_speed_loss", args.turn_loss)):
+        if value is not None:
+            changes[field] = value
+    params = dataclasses.replace(params, **changes)
+    return params, Track(params, name=args.track)
+
+
+def sim_pilot(kind: str):
+    """A's pilot with its default settings, or with A's real-car settings."""
+    from src.pilot.lane_pilot import LanePilot
+
+    if kind == "default":
+        return LanePilot()
+    from src.pilot.controller import ControllerConfig
+    from src.pilot.lane_pilot import REAL_CAR_CONTROL, LanePilotConfig
+
+    # The camera stays the default one: the simulator draws with that pitch, not the car's (D40).
+    return LanePilot(LanePilotConfig(controller=ControllerConfig(**REAL_CAR_CONTROL)))
 
 
 def run_sim(args: argparse.Namespace):
     # Imported here so `python run.py --help` works fast and without OpenCV.
-    from src.pilot.lane_pilot import LanePilot
     from src.world.sim.demo import record_demo
-    from src.world.sim.params import SimParams
 
-    pilot = LanePilot()
+    pilot = sim_pilot(args.pilot)
     pilot.set_max_speed(args.speed)
-    params = dataclasses.replace(SimParams(), seed=args.seed)
+    params, track = sim_world(args)
     start = time.time()
-    score = record_demo(pilot, args.out, params, max_frames=args.max_frames)
+    score = record_demo(pilot, args.out, params, max_frames=args.max_frames, track=track)
     # One result line, the same numbers as the benchmark (docs/benchmark.md).
     print(f"video: {args.out}  ({time.time() - start:.0f} s to run)")
     print(f"lap={score.full_lap} lap_time_s={score.lap_time_s} departures={score.departures} "
@@ -131,16 +212,14 @@ def car_pilot():
 def run_race_cmd(args: argparse.Namespace) -> int:
     """Run one race and record it (D22). Returns the number of frames the pilot processed."""
     # Imported here, like in run_sim, so `--help` stays fast.
-    from src.pilot.lane_pilot import LanePilot
     from src.world.race import RaceRecorder, run_race
 
-    pilot = LanePilot() if args.source == "sim" else car_pilot()
+    pilot = sim_pilot(args.pilot) if args.source == "sim" else car_pilot()
     pilot.set_max_speed(args.speed)
     if args.source == "sim":
-        from src.world.sim.params import SimParams
         from src.world.sim.simulator import SimCommandSink, SimFrameSource, Simulator
 
-        sim = Simulator(dataclasses.replace(SimParams(), seed=args.seed))
+        sim = Simulator(*sim_world(args))
         source, sinks, fps = SimFrameSource(sim), [SimCommandSink(sim)], sim.p.control_hz
     else:
         from src.world import car
