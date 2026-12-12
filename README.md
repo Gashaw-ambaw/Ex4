@@ -16,7 +16,7 @@ a simulator, race recording (original video, overlay video, CSV), a simple smart
 **Out:** reverse, any human control during a race, extra sensors, other car models.
 
 ## Setup
-Simulation demo (prerequisite b): `python run.py sim` writes `outputs/sim/demo_s15_seed1.mp4` (options: `--speed`, `--seed`).
+Simulation demo (prerequisite b): `python run.py sim` writes `outputs/sim/demo_s15_seed1.mp4` (options: `--speed`, `--seed`, and for another track or a car like the real one `--track`, `--car real`, `--pilot real`, `--radius`, `--delay-ms`, `--dead-zone`, `--turn-loss`).
 Full setup: TODO (after the first working code). The environment commands for macOS and Windows are in [CONTRIBUTING](CONTRIBUTING.md) section 6.
 
 ## Data (Drive links)

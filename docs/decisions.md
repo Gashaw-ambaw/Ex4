@@ -68,6 +68,8 @@ lens K1 0.37) were fitted on the real K6 video.
 Why: neither ready-made simulator loads our mat; the car values change as soon as we measure them.
 Update 2026-12-10: measured car values now live in `src/world/car.py` and D40 (throttle range 0x8E to 0x96, camera pitch
 -2.3 deg for the car pilot). The wheelbase above is still an estimate.
+Update 2026-12-12: a second, optional car, `--car real`: turn radius 12 cm, delay 250 ms, steering dead zone 10 points, 12 % speed loss at full lock, slow speed up (0.3 s) and down (0.6 s). Radius and delay are MEASURED by A (2026-12-09/10); the dead zone on the right, the speed loss and the speed lag are ESTIMATE (A's scratch benchmark). The normal car above stays the default.
+Why: the normal car turns tighter and reacts faster than the real one, so a clean lap with it says little about the real car (D6).
 
 ## D38 — What counts as leaving the road (lane departure)
 A departure is when half of the car is outside the road. Source: the lecturer (told by B; not in the assignment text).
@@ -95,8 +97,8 @@ stopped after 8.4 s with the car on the road, because the WiFi stream jumped for
 (A's suggestion); the price is up to 1 s of blind driving. The first frame is slower because the RTSP stream is still starting.
 
 ## D42 — The simulator loads more than one track, built from a photo
-`Track(params, name)` loads `assets/<name>/`; K6 stays the default. `python -m src.world.sim.tools.build_track PHOTO NAME [SHEET_WIDTH_CM]` builds road, checkpoints and start from a photo. Tracks: road1 (lecturer's sheet, road 9.7 cm), road2 (lecturer's, road 17 cm), track1 (A's hand-drawn copy of road1, road 13.8 cm). All sizes are ESTIMATE.
-Why: no ruler measurement of the lecturer's tracks exists yet. road1 and track1 use a sheet width of 70 cm (A, from a photo); road2 uses the K6 road width (17 cm). The simulator car turns at 7.8 cm radius (30 deg, wheelbase 4.5 cm, ESTIMATE), A measured 14 cm right and 20 cm left on the real car, so a clean lap on a tight track is optimistic.
+`Track(params, name)` loads `assets/<name>/`; K6 stays the default. `run.py sim` and `race --source sim` choose it with `--track NAME` (any built track is found). `python -m src.world.sim.tools.build_track PHOTO NAME [SHEET_WIDTH_CM]` builds road, checkpoints and start from a photo. Tracks: road1 (lecturer's sheet, road 9.7 cm), road2 (lecturer's, road 17 cm), track1 (A's hand-drawn copy of road1, road 13.8 cm). All sizes are ESTIMATE.
+Why: no ruler measurement of the lecturer's tracks exists yet. road1 and track1 use a sheet width of 70 cm (A, from a photo); road2 uses the K6 road width (17 cm). The normal simulator car turns at 7.8 cm radius (30 deg, wheelbase 4.5 cm, ESTIMATE), A measured about 12 cm on the real car (2026-12-10), so a clean lap on a tight track with the normal car is optimistic (see `--car real` in D37).
 
 ---
 The earlier, longer version (with the proposals that were not agreed) is in git history: commit `30ee9a6`.
