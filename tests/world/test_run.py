@@ -256,6 +256,39 @@ def test_race_car_default_name_says_real_pilot():
     assert run.parse_args(["race", "--source", "car", "--pilot", "real"]).name == "car_s15_realpilot"
 
 
+def test_race_car_takes_turn_gas_and_the_pilot_dead_zone(tmp_path, monkeypatch):
+    # On the car --dead-zone is the PILOT's compensation (A's name); --turn-gas = A's turn throttle boost.
+    video = tmp_path / "v.mp4"
+    write_video(video, 20)
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--pilot", "real",
+              "--turn-gas", "60", "--dead-zone", "5", "--out", str(tmp_path)])
+    controller = seen["pilot"].config.controller
+    assert controller.turn_boost_speed == 60
+    assert (controller.dead_zone_left, controller.dead_zone_right) == (5, 5)
+
+
+def test_race_sim_real_pilot_is_the_same_as_on_the_car(tmp_path, monkeypatch):
+    # A's real_car_config includes road-edge detection, not only the controller values.
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "sim", "--pilot", "real", "--turn-gas", "60", "--out", str(tmp_path)])
+    config = seen["pilot"].config
+    assert config.detector.edge_detection
+    assert config.controller.turn_boost_speed == 60
+
+
+def test_race_car_name_says_the_pilot_options():
+    args = run.parse_args(["race", "--source", "car", "--speed", "30", "--pilot", "real", "--turn-gas", "60",
+                           "--dead-zone", "5"])
+    assert args.name == "car_s30_dz5_realpilot_gas60"
+
+
+def test_turn_gas_above_100_is_rejected(capsys):
+    with pytest.raises(SystemExit):
+        run.parse_args(["sim", "--turn-gas", "101"])
+    assert "argument --turn-gas" in capsys.readouterr().err
+
+
 def test_race_sim_pilot_keeps_the_default_camera(tmp_path, monkeypatch):
     from src.pilot.ground import CameraModel
 
@@ -335,7 +368,7 @@ def test_impossible_car_values_are_rejected(option, capsys):
 
 
 @pytest.mark.parametrize("option", [["--track", "k6"], ["--car", "real"], ["--radius", "12"],
-                                    ["--delay-ms", "0"], ["--dead-zone", "0"], ["--turn-loss", "0"]])
+                                    ["--delay-ms", "0"], ["--turn-loss", "0"]])
 def test_simulator_options_are_an_error_on_the_real_car(option, capsys):
     with pytest.raises(SystemExit):
         run.parse_args(["race", "--source", "car", *option])
