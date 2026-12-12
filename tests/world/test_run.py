@@ -231,6 +231,29 @@ def test_race_car_pilot_uses_one_camera_with_the_measured_pitch(tmp_path, monkey
     cfg = seen["pilot"].config
     assert cfg.detector.camera is cfg.controller.camera  # detector and controller see the same floor
     assert cfg.detector.camera.pitch_deg == car.CAR_CAMERA_PITCH_DEG
+    from src.pilot.controller import ControllerConfig
+
+    assert cfg.controller.latency_s == ControllerConfig().latency_s  # without --pilot real: A's default settings
+
+
+def test_race_car_pilot_real_uses_a_real_car_set_and_the_car_camera(tmp_path, monkeypatch):
+    # --pilot real on the car = A's real_car_config (REAL_CAR_CONTROL), with the measured car camera (opt-in, D37).
+    from src.pilot.lane_pilot import REAL_CAR_CONTROL
+    from src.world import car
+
+    video = tmp_path / "v.mp4"
+    write_video(video, 20)
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--pilot", "real",
+              "--out", str(tmp_path)])
+    cfg = seen["pilot"].config
+    assert cfg.controller.latency_s == REAL_CAR_CONTROL["latency_s"]
+    assert cfg.detector.camera is cfg.controller.camera
+    assert cfg.detector.camera.pitch_deg == car.CAR_CAMERA_PITCH_DEG
+
+
+def test_race_car_default_name_says_real_pilot():
+    assert run.parse_args(["race", "--source", "car", "--pilot", "real"]).name == "car_s15_realpilot"
 
 
 def test_race_sim_pilot_keeps_the_default_camera(tmp_path, monkeypatch):
@@ -311,7 +334,7 @@ def test_impossible_car_values_are_rejected(option, capsys):
     assert f"argument {option[0]}" in capsys.readouterr().err  # rejected for its value, not as an unknown option
 
 
-@pytest.mark.parametrize("option", [["--track", "k6"], ["--car", "real"], ["--pilot", "real"], ["--radius", "12"],
+@pytest.mark.parametrize("option", [["--track", "k6"], ["--car", "real"], ["--radius", "12"],
                                     ["--delay-ms", "0"], ["--dead-zone", "0"], ["--turn-loss", "0"]])
 def test_simulator_options_are_an_error_on_the_real_car(option, capsys):
     with pytest.raises(SystemExit):

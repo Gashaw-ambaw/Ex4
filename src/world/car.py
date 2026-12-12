@@ -138,10 +138,17 @@ class CarCommandSink(CommandSink):
         self.stop_gap_s = stop_gap_s
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.closed = False
+        self.send_errors = 0  # commands the network refused
 
     def send(self, command: Command, frame: Frame) -> None:
-        if not self.closed:
+        if self.closed:
+            return
+        try:
             self.sock.sendto(build_packet(command.wheel, command.speed, self.throttle_max), self.address)
+        except OSError:  # a short WiFi drop: D41 allows 1.0 s without frames, so one lost command must not end the race
+            self.send_errors += 1
+            if self.send_errors == 1:  # once: a message every frame would slow the loop and hide other lines
+                print("command not sent (network error): the race goes on; the frame timeout stops it if the WiFi is gone")
 
     def close(self) -> None:
         if self.closed:

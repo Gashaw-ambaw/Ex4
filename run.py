@@ -2,7 +2,7 @@
 Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outputs/sim/demo_s15_seed1.mp4] [SIM]
        python run.py race --source sim [--speed 15] [--seed 1] [--max-frames 1200] [--name ...] [--out outputs/races] [SIM]
        SIM = [--track k6] [--car stock|real] [--pilot default|real] [--radius cm] [--delay-ms ms] [--dead-zone pts] [--turn-loss 0..1]
-       python run.py race --source car [--speed 100] [--throttle-max 0x96] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
+       python run.py race --source car [--speed 100] [--pilot default|real] [--throttle-max 0x96] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
        python run.py probe --throttle 0x90 [--steer 0x80] [--seconds 2] [--car-ip ...] [--car-port ...]  (car day)"""
 
 from __future__ import annotations
@@ -75,14 +75,14 @@ def number_arg(kind, low, high=None, low_ok=True):
     return parse
 
 
-# Simulator-only options. None = not given, so a car race can refuse them; the defaults are filled in after parsing.
-SIM_OPTIONS = ("track", "car", "pilot", "radius", "delay_ms", "dead_zone", "turn_loss")
+# Simulator options; all but --pilot are simulator-only. None = not given, so a car race can refuse them; the defaults are filled in after parsing.
+SIM_OPTIONS = ("track", "car", "radius", "delay_ms", "dead_zone", "turn_loss")
 
 
 def add_sim_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--track", type=track_arg, default=None, help="simulator track, any built one (default k6)")
     parser.add_argument("--car", choices=["stock", "real"], default=None, help="simulated car (default stock)")
-    parser.add_argument("--pilot", choices=["default", "real"], default=None, help="A's pilot settings (default: default)")
+    parser.add_argument("--pilot", choices=["default", "real"], default=None, help="A's pilot settings, sim and car (default: default)")
     parser.add_argument("--radius", type=number_arg(float, 0, low_ok=False), default=None, help="turn radius, cm")
     parser.add_argument("--delay-ms", type=number_arg(int, 0), default=None, help="command delay, ms")
     parser.add_argument("--dead-zone", type=number_arg(float, 0, 49), default=None, help="steering dead zone, wheel points")
@@ -146,7 +146,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.throttle_max = THROTTLE_MAX
     if args.command == "race" and args.name is None:
         # The seed only matters in the simulator.
-        args.name = f"sim{sim_tag(args)}_s{args.speed}_seed{args.seed}" if args.source == "sim" else f"car_s{args.speed}"
+        args.name = f"sim{sim_tag(args)}_s{args.speed}_seed{args.seed}" if args.source == "sim" else f"car_s{args.speed}{sim_tag(args)}"
     return args
 
 
@@ -196,16 +196,18 @@ def run_sim(args: argparse.Namespace):
     return score
 
 
-def car_pilot():
+def car_pilot(kind: str):
     """LanePilot with the car camera pitch measured on car day. One camera object for the detector AND the controller,
-    so both project the image onto the same floor."""
+    so both project the image onto the same floor. kind "real" = A's real-car settings (opt-in), else the defaults."""
     from src.pilot.controller import ControllerConfig
     from src.pilot.ground import CameraModel
     from src.pilot.lane_detector import LaneDetectorConfig
-    from src.pilot.lane_pilot import LanePilot, LanePilotConfig
+    from src.pilot.lane_pilot import LanePilot, LanePilotConfig, real_car_config
     from src.world import car
 
     cam = CameraModel(pitch_deg=car.CAR_CAMERA_PITCH_DEG)
+    if kind == "real":
+        return LanePilot(real_car_config(cam))
     return LanePilot(LanePilotConfig(detector=LaneDetectorConfig(camera=cam), controller=ControllerConfig(camera=cam)))
 
 
@@ -214,7 +216,7 @@ def run_race_cmd(args: argparse.Namespace) -> int:
     # Imported here, like in run_sim, so `--help` stays fast.
     from src.world.race import RaceRecorder, run_race
 
-    pilot = sim_pilot(args.pilot) if args.source == "sim" else car_pilot()
+    pilot = sim_pilot(args.pilot) if args.source == "sim" else car_pilot(args.pilot)
     pilot.set_max_speed(args.speed)
     if args.source == "sim":
         from src.world.sim.simulator import SimCommandSink, SimFrameSource, Simulator

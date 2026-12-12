@@ -387,6 +387,20 @@ def test_a_warning_is_printed_when_no_stop_could_be_sent(monkeypatch, capsys):
     assert "STOP NOT SENT" in capsys.readouterr().out
 
 
+def test_a_failed_send_does_not_end_the_race(monkeypatch, capsys):
+    # A short WiFi drop must not crash the race; D41's frame timeout ends it if the WiFi is really gone.
+    import src.world.car as car_module
+
+    monkeypatch.setattr(car_module.socket, "socket", DeadSocket)
+    sink = CarCommandSink("127.0.0.1", 9, stop_gap_s=0)
+    sink.send(Command(50, 100), FRAME)
+    sink.send(Command(0, 0), FRAME)
+    assert sink.send_errors == 2
+    assert capsys.readouterr().out.count("command not sent") == 1  # warned once, not for every frame
+    sink.close()  # the STOP burst still runs and says that nothing got out
+    assert "STOP NOT SENT" in capsys.readouterr().out
+
+
 def test_stop_burst_survives_a_second_ctrl_c_and_still_raises_it(receiver, monkeypatch):
     import src.world.car as car_module
 
