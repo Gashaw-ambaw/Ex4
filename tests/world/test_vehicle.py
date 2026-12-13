@@ -1,10 +1,10 @@
-"""Tests for the car motion model: straight line, turning circle, command delay, the measured "real car"."""
+"""Tests for the car motion model: straight line, turning circle, command delay, optional effects."""
 
 import math
 
 import pytest
 
-from src.world.sim.params import SimParams, real_car_params
+from src.world.sim.params import SimParams
 from src.world.sim.vehicle import Vehicle
 
 P = SimParams()
@@ -65,7 +65,7 @@ def test_full_left_wheel_turns_the_other_way():
     assert v.th < 0.0
 
 
-# --- the "real car" options (all off by default, so the normal simulator car does not change) ---
+# --- the optional effects (all off by default, so the normal simulator car does not change) ---
 
 
 def test_the_normal_car_drives_exactly_as_before():
@@ -83,26 +83,6 @@ def test_the_normal_car_drives_exactly_as_before():
         th += cm_s / P.wheelbase_cm * math.tan(math.radians((w - 50) / 50 * P.max_steer_deg)) * DT
         assert v.step(wheel, speed) == cm_s
         assert (v.x, v.y, v.th) == (x, y, th)
-
-
-def test_real_car_turns_on_a_12_cm_circle():
-    p = real_car_params()
-    v = Vehicle(p)
-    run(v, 100, 50, 100)  # past the delay and the speed lag
-    th0, arc = v.th, 0.0
-    for _ in range(100):
-        arc += v.step(100, 50) / p.control_hz
-    assert math.isclose(arc / (v.th - th0), 12.0, rel_tol=1e-6)
-
-
-def test_real_car_acts_250_ms_after_the_command():
-    v = Vehicle(real_car_params())
-    xs = []
-    for _ in range(8):
-        v.step(50, 100)
-        xs.append(v.x)
-    assert xs[:5] == [0.0] * 5  # 250 ms at 20 Hz = 5 steps of waiting
-    assert xs[5] > 0.0
 
 
 @pytest.mark.parametrize("wheel", [42, 58])
@@ -143,7 +123,3 @@ def test_speed_rises_and_falls_gradually_with_a_speed_lag():
     assert math.isclose(v.step(50, 0), p.speed_max_cm_s * math.exp(-step / 0.6), rel_tol=1e-6)  # no brake: it coasts
     v.reset()
     assert v.step(50, 0) == 0.0  # reset also forgets the speed
-
-
-def test_real_car_params_keeps_the_other_settings():
-    assert real_car_params(SimParams(seed=7)).seed == 7

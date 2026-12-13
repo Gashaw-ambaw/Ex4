@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.common import STOP, Command, Frame, FrameSource, CommandSink
 
+from .measured_car import MeasuredParams, MeasuredVehicle
 from .params import SimParams
 from .renderer import Renderer
 from .track import Track
@@ -17,7 +18,9 @@ class Simulator:
         self.p = params or SimParams()
         self.track = track or Track(self.p)
         self.renderer = Renderer(self.p, self.track.mat)
-        self.vehicle = Vehicle(self.p)  # the car model (steering, speed, command delay)
+        # The car model (steering, speed, command delay): the measured car for MeasuredParams, else the stock car.
+        model = MeasuredVehicle if isinstance(self.p, MeasuredParams) else Vehicle
+        self.vehicle = model(self.p)
         self.reset()
 
     def reset(self) -> None:

@@ -32,6 +32,22 @@ class RunScore:
         return asdict(self)
 
 
+def offroad_spans(track, path: list[tuple[float, float, float]], hz: int) -> list[tuple[float, float | None]]:
+    """When the car was off the road: (time it left, time it came back or None), in seconds.
+    path[i] is the car position after i control steps (Simulator.path)."""
+    spans: list[tuple[float, float | None]] = []
+    off = False
+    for i, (x, y, _) in enumerate(path):
+        if track.on_road(x, y):
+            if off:
+                spans[-1] = (spans[-1][0], i / hz)
+            off = False
+        elif not off:
+            spans.append((i / hz, None))
+            off = True
+    return spans
+
+
 def drive(
     sim: Simulator,
     pilot: Pilot,
