@@ -373,6 +373,16 @@ def test_sim_file_names_say_what_was_changed():
     assert run.parse_args(["sim", *options]).out.name == "demo_d400_dz5_loss0.5_s15_seed1.mp4"
 
 
+def test_file_names_say_a_changed_throttle_max():
+    # Without the tag, two runs with different values write over each other's files.
+    real = ["--car", "real", "--throttle-max"]
+    assert run.parse_args(["sim", *real, "0xA0"]).out.name == "demo_realcar_tmA0_s15_seed1.mp4"
+    assert run.parse_args(["sim", *real, "0x96"]).out.name == "demo_realcar_s15_seed1.mp4"  # 0x96 is the default
+    assert run.parse_args(["race", "--source", "sim", *real, "0xA0"]).name == "sim_realcar_tmA0_s15_seed1"
+    assert run.parse_args(["race", "--source", "car", "--throttle-max", "0xA0"]).name == "car_s15_tmA0"
+    assert run.parse_args(["race", "--source", "car"]).name == "car_s15"
+
+
 def test_unknown_track_is_rejected_with_the_list_of_tracks(capsys):
     with pytest.raises(SystemExit):
         run.parse_args(["sim", "--track", "nowhere"])

@@ -99,6 +99,10 @@ def sim_tag(args: argparse.Namespace) -> str:
     parts = [args.track if args.track != "k6" else "", "realcar" if args.car == "real" else ""]
     for value, prefix in ((args.delay_ms, "d"), (args.dead_zone, "dz"), (args.turn_loss, "loss")):
         parts.append("" if value is None else f"{prefix}{value:g}")
+    if args.throttle_max is not None:  # None in `sim` when not given; a race has the default filled in already
+        from src.world.car import THROTTLE_MAX
+
+        parts.append("" if args.throttle_max == THROTTLE_MAX else f"tm{args.throttle_max:X}")
     parts.append("realpilot" if args.pilot == "real" else "")
     parts.append("" if args.turn_gas is None else f"gas{args.turn_gas:g}")
     return "".join(f"_{p}" for p in parts if p)
