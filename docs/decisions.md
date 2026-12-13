@@ -69,6 +69,7 @@ Why: neither ready-made simulator loads our mat; the car values change as soon a
 Update 2026-12-10: measured car values now live in `src/world/car.py` and D40 (throttle range 0x8E to 0x96, camera pitch
 -2.3 deg for the car pilot). The wheelbase above is still an estimate.
 Update 2026-12-12: a second, optional car, `--car real`: turn radius 12 cm, delay 250 ms, steering dead zone 10 points, 12 % speed loss at full lock, slow speed up (0.3 s) and down (0.6 s). Radius and delay are MEASURED by A (2026-12-09/10); the dead zone on the right, the speed loss and the speed lag are ESTIMATE (A's scratch benchmark). The normal car above stays the default.
+Update 2026-12-13: `--car real` is now its own model (`measured_car.py`) with A's measurements on A's white sheet (MEASURED, overhead video): full-lock radius 12.9 cm right and 15.6 cm left, a speed table per throttle byte (16.3 to 32.8 cm/s), 20 % speed loss at full lock (45 % at 0x93), 400 ms delay, STOP brakes. Between 0x93 and 0x96, above 0x9B, at 0x8E and on lift-off the values are ESTIMATE. It replaces the 2026-12-12 numbers. `--radius` is gone; `--dead-zone` is the pilot's compensation in the simulator too.
 Why: the normal car turns tighter and reacts faster than the real one, so a clean lap with it says little about the real car (D6).
 
 ## D38 — What counts as leaving the road (lane departure)
@@ -89,6 +90,7 @@ Why: -2.3 comes from our own car (read from the horizon in the race video, row 3
 car drove 60 s with no exit. -0.7, height 3.3 cm, field of view 98.2 deg and lens K1 0.37 were fitted together on the K6 video,
 and every benchmark result uses them. Changing only the pitch would mix two sets, and the car's height and field of view are
 not measured yet. After the next car day we refit the whole camera and use one set everywhere (this decision then ends).
+Update 2026-12-13: only `--car real` draws and reads the car camera (pitch -2.3 deg, height 3.4 cm, MEASURED by A; the pilot keeps its own 3.3 cm, as on the car). The normal car is unchanged.
 
 ## D41 — The car race ends with STOP when the video stops
 No new camera frame for 1.0 s (ESTIMATE) in a race = STOP burst, race ends, reason printed. The first frame gets 5 s (ESTIMATE).
