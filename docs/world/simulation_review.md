@@ -1,55 +1,80 @@
 # Simulation review (WORLD)
 
 ## Choice
-Our own small OpenCV simulator of the K6 mat, in `src/world/sim/`. It plugs into the frozen contract
+Our own small OpenCV simulator, in `src/world/sim/`. It plugs into the frozen contract
 (`FrameSource` / `CommandSink`), so the same pilot code runs on the real car and in the simulator (FR-10).
 
 Rejected: Donkey Car and tinycarlo. Both were tried on Windows. Neither can load our K6 mat or the second track,
 and both would need a larger adapter than writing the renderer ourselves.
 
 ## How it works
-- Camera: flat floor, pinhole plus barrel distortion, from `SimParams` (height, pitch, field of view, K1).
+- Camera: flat floor, pinhole plus barrel distortion, from the parameters (height, pitch, field of view, K1).
 - Car: kinematic bicycle model plus a command delay queue.
-- Track: mat image (`assets/mat.jpg`, 10 px/cm), road mask, 15 route checkpoints along the dashed line (16 in a wrong order until 2026-12-08), start strip.
-- Lap: all checkpoints in order, then back into the start strip. The short loop does not count.
-- `drive(sim, pilot)` runs the loop and returns a score (distance, off-road time, checkpoints, full lap).
+- Track: mat image (10 px/cm), road mask, checkpoints along the dashed line, start strip.
+- Lap: all checkpoints in order, then back into the start strip. A short loop does not count.
+- `drive(sim, pilot)` runs the loop and returns a score (distance, off-road time, departures, checkpoints, full lap).
 
-## What is measured and what is guessed
-| Value | Status |
+## Tracks and cars
+| `--track` | What it is | Size |
+|---|---|---|
+| `k6` (default) | the lecturer's K6 mat, 15 checkpoints | 152 x 101 cm (ESTIMATE: product size, not measured by us) |
+| `road1`, `road2` | built from photos of the lecturer's sheets | ESTIMATE |
+| `track1` | our hand-drawn copy of road1 | ESTIMATE |
+
+A new track is built from a photo with `python -m src.world.sim.tools.build_track` (D42).
+
+| `--car` | What it is |
 |---|---|
-| Camera height 3.3 cm, pitch -0.7 deg, field of view 98.2 deg, K1 0.37 | Fitted on the real K6 video. The real car measured pitch -2.3 deg (A, 2026-12-09); the car pilot uses it, the simulator keeps -0.7 |
-| Max steering 30 deg, top speed 60 cm/s, delay 100 ms | ESTIMATE, not measured on the car |
-| Wheelbase 4.5 cm (was 6 cm until 2026-12-08) | ESTIMATE from a product photo of another model (Wltoys 6405, 3.8-5.0 cm), agreed with A. The car is a Telecar FPV 6401 (B, 2026-12-10): check on the car |
-| Max steering 45 deg | ESTIMATE, temporary. Used in the lap runs under "Known gaps", not the `SimParams` default (30 deg) |
-| Blur, exposure, gamma, noise | Tuned by eye to the real frames |
-| Carpet texture, lighting changes | Not simulated |
+| `stock` (default) | the first model, mostly guessed values: turns on a 7.8 cm radius (ESTIMATE) |
+| `real` | our car as measured (`measured_car.py`, D37) |
+
+## The measured car (`--car real`)
+MEASURED from overhead and car videos (teammate A, 2026-12-13) unless marked.
+
+| Value | Number |
+|---|---|
+| Turn radius at full lock, rear axle | right 12.9 cm, left 15.6 cm |
+| Straight speed by throttle byte | 16.3 cm/s (0x93) to 32.8 cm/s (0x9B) |
+| Command to first motion | 400 ms |
+| Speed lost at full lock | 45 % at low throttle, 20 % at high |
+| Camera height, wheelbase | 3.4 cm, 4.0 cm (photo with a bank card, +-10 %) |
+| Camera pitch | -2.3 deg (from the horizon in the race video, indirect) |
+| Field of view and lens | taken from the K6 camera, not fitted to our car (ESTIMATE) |
 
 ## How close to reality
-All numbers here are MEASURED in the spike runs (private notes, not in git).
-- `LaneDetector` finds the line in 97-100% of simulator frames and 99-100% of real K6 frames.
+**Image** (K6 video; MEASURED in an early spike, before later detector changes; its scripts are not in git):
+- `LaneDetector` finds the line in 97-100 % of simulator frames and 99-100 % of real K6 frames.
 - Detected path vs the real dashes: median 0.56 cm (the 90th percentile, 5.4 cm, is an upper bound).
 - Sharpness: real median 424 (39 real frames), simulator 314 (inside the real 10th-90th percentile range 133-697).
 
+**Motion** (closed-loop runs on `track1` with `--car real` and the settings of three real races; MEASURED in the
+simulator, 2026-12-13, seed 1. Real car: MEASURED by A from the race videos and CSVs):
+
+| Race | Simulator leaves the line | Real car (watched by A) |
+|---|---|---|
+| essai19 | first touch 5.05 s, in the S bend 15.90 s | leaves in the S bend; line lost at 19.2 s |
+| essai21b | first touch 4.10 s, S bend entry 7.00 s | leaves at the S bend entry; line lost at 10.23 s |
+| essai23 | first touch 4.00 s, again 6.75-9.20 s | leaves at about 7.5-9.5 s |
+
+Differences: in all three the simulator also touches the line in the first corner, by about 1 cm (MEASURED in the
+simulator). In essai19 and essai21b it reaches the failure about 3 s before the car loses the line (not exactly the
+same event). So the place is similar, the timing is not.
+
+## Lap results
+MEASURED in the simulator, K6, stock car, default pilot:
+- 2026-12-13, seed 1: 57.25 s at 15 % and 39.45 s at 30 %, 0 departures, 15/15 checkpoints.
+- 2026-12-08, seeds 1..5: 25/25 clean laps at 15-40 % ([benchmark](../benchmark.md)).
+
 ## Known gaps
-- The lap results below were measured with max steering 45 deg (temporary). With the current `SimParams`
-  (30 deg) both controllers (`LanePilot` and Pure Pursuit) leave the road after about 94 cm, so no lap is completed.
-  All results are single runs, not averages.
-- The closed loop is brittle. A temporary Pure Pursuit controller completed one lap only at 25% speed, and
-  only for some noise seeds (a six-run check with seeds 2-4 gave no full lap, with the lossless or the JPEG mat).
-  So a single successful run proves little; compare several seeds.
-- At 30% speed and above, the first corner fails: one frame reads the red-white curb as the line, then the
-  100 ms delay does not leave time to recover.
-- Wheelbase is not the cause (MEASURED 2026-12-07, bench seeds 1..5 at 10/15/25%, 30 deg): with 6, 5, 4.5 and 4 cm
-  LanePilot passes 2 of 16 checkpoints (median), except 4 cm at 25% (6 of 16). The car spec gives 7.35 cm length, so a
-  6 cm wheelbase is likely too long (about 4.5 cm from the product photo, ESTIMATE). Changed to 4.5 cm on 2026-12-08,
-  agreed with A, so A tunes the controller on the same simulator.
-- The lap route and direction are not confirmed by the lecturer.
-- No true centerline ground truth, so detector accuracy is an upper bound.
+- No clean lap on `track1` has been verified with the current measured-car model.
+- With the wheel at 50 the simulated car drifts on a curvature of 0.12 1/m; the car was MEASURED (by A) at 0.13 to
+  0.36 1/m.
+- Off-road is checked at one point, the rear axle, not at "half of the car" (D38).
+- Carpet texture, lighting changes, glare and camera shake are not simulated.
+- One seed proves little; compare several.
+- No side-by-side picture of simulator and real video yet (D6), and no number for closeness.
+- The lap route and direction on K6 are not confirmed by the lecturer.
 
-## What to measure on the car (most important first)
-1. Maximum steering angle (largest effect in the sensitivity sweep).
-2. Camera height.
-3. Wheelbase.
-4. Delay from camera to motor.
-
-Then put the values in `SimParams` and re-run the lap check.
+## Still open
+- The size and colours of the lecturer's track.
+- The field of view and lens of our camera.
