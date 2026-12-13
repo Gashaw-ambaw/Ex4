@@ -19,6 +19,37 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SIM_OUT = ROOT / "outputs" / "sim"  # outputs/ is git-ignored: videos never go into git (R42)
 RACE_OUT = ROOT / "outputs" / "races"  # D22
+SIM_MAX_FRAMES = 1200  # 60 s at the simulator's 20 Hz
+CAR_RACE_SECONDS = 60.0  # the race is one minute (assignment)
+
+
+class TimeLimitedSource:
+    """A camera that ends after `seconds` of video, counted from its first frame. Time, not a frame count:
+    the stream is not 20 Hz and the pilot may skip frames."""
+
+    def __init__(self, source, seconds: float) -> None:
+        self.source, self.seconds = source, seconds
+        self.first = None  # timestamp of the first frame: the stream takes a while to start
+        self.over = False
+
+    def latest(self):
+        frame = self.source.latest()
+        if frame is None:
+            return None
+        if self.first is None:
+            self.first = frame.timestamp
+        self.over = frame.timestamp - self.first >= self.seconds
+        return None if self.over else frame
+
+    @property
+    def stop_reason(self):
+        return f"{self.seconds:g} s are over" if self.over else self.source.stop_reason
+
+    def close(self) -> None:
+        self.source.close()
+
+    def __getattr__(self, name):  # everything else (fps, timeouts) is the camera's own
+        return getattr(self.source, name)
 
 
 def hex_byte(text: str, low: int, high: int) -> int:
@@ -121,7 +152,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--source", choices=["sim", "car"], required=True, help="where frames come from")
     race.add_argument("--speed", type=int, default=15, help="max speed in %% (default 15)")
     race.add_argument("--seed", type=int, default=1, help="simulator image noise seed (default 1)")
-    race.add_argument("--max-frames", type=int, default=1200, help="1200 = 60 s at 20 Hz in the simulator; on the car 60 s = 60 x the stream fps")
+    race.add_argument("--max-frames", type=int, default=None,
+                      help="stop after this many frames (default: sim 1200 = 60 s; car no limit, it stops after 60 s)")
     race.add_argument("--name", default=None, help="race name in the file names (default <source>_s<speed>_seed<seed>)")
     race.add_argument("--out", type=Path, default=RACE_OUT, help="output folder (default outputs/races)")
     # Car only. Defaults (None) = the lecturer's values in src/world/car.py.
@@ -157,6 +189,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         from src.world.car import THROTTLE_MAX
 
         args.throttle_max = THROTTLE_MAX
+    if args.command == "race" and args.source == "sim" and args.max_frames is None:
+        args.max_frames = SIM_MAX_FRAMES
     if args.command == "race" and args.name is None:
         # The seed only matters in the simulator.
         args.name = f"sim{sim_tag(args)}_s{args.speed}_seed{args.seed}" if args.source == "sim" else f"car_s{args.speed}{sim_tag(args)}"
@@ -274,6 +308,8 @@ def run_race_cmd(args: argparse.Namespace) -> int:
         else:
             source = car.CarFrameSource(url=car.RTSP_URL, timeout_s=timeout_s)
         fps = source.fps  # the rate the stream reports (fallback 25), so the videos play at real speed
+        if args.max_frames is None:  # a frame count given by hand replaces the 60 s
+            source = TimeLimitedSource(source, CAR_RACE_SECONDS)
         print(f"fps={fps:g} (from the stream; 25 if it reports none). On car day compare with frames / seconds.")
         # A --video dry run must not drive the real car (the laptop may be on the car WiFi): default to the laptop itself.
         default_ip = "127.0.0.1" if args.video else car.CAR_IP
@@ -286,7 +322,7 @@ def run_race_cmd(args: argparse.Namespace) -> int:
     # After the car/sim sink on purpose: sinks close in this order, so the car gets STOP before any file closes.
     sinks.append(CsvCommandSink(args.out, name))
     recorder = RaceRecorder(args.out, name, fps=fps)
-    # A race does not stop when the car leaves the road: it runs until max_frames (60 s) or Ctrl+C.
+    # A race does not stop when the car leaves the road: it runs until 60 s are over (or max_frames) or Ctrl+C.
     frames = run_race(source, pilot, sinks, recorder, max_frames=args.max_frames)
     reason = getattr(source, "stop_reason", None)  # only the car source has one
     if reason:

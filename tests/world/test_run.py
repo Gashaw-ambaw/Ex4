@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 import run
+from src.common import Frame
 
 
 def test_sim_subcommand_writes_the_demo_video_and_returns_the_score(tmp_path, capsys):
@@ -193,7 +194,7 @@ def spy_race(monkeypatch):
     seen = {}
 
     def fake_run_race(source, pilot, sinks, recorder, max_frames):
-        seen.update(pilot=pilot, sinks=sinks, recorder=recorder, source=source)
+        seen.update(pilot=pilot, sinks=sinks, recorder=recorder, source=source, max_frames=max_frames)
         for s in sinks:
             s.close()
         source.close()
@@ -475,3 +476,41 @@ def test_sim_runs_the_real_car_on_another_track(tmp_path):
     out = tmp_path / "demo.mp4"
     score = run.main(["sim", "--track", "track1", "--car", "real", "--max-frames", "3", "--out", str(out)])
     assert out.exists() and score.frames == 3
+
+
+class FakeCamera:
+    """A car camera with chosen frame times; the last time is repeated forever."""
+
+    def __init__(self, times):
+        self.times, self.index, self.stop_reason = list(times), 0, None
+
+    def latest(self):
+        t = self.times[min(self.index, len(self.times) - 1)]
+        self.index += 1
+        return Frame(image=None, index=self.index - 1, timestamp=t)
+
+    def close(self):
+        pass
+
+
+def test_car_race_lasts_60_seconds_of_video_however_many_frames_that_is():
+    # The first frame comes late (stream start), so the 60 s are counted from it, not from 0.
+    source = run.TimeLimitedSource(FakeCamera([2.0, 30.0, 61.9, 62.0]), seconds=60.0)
+    assert [source.latest().timestamp for _ in range(3)] == [2.0, 30.0, 61.9]
+    assert source.latest() is None
+    assert source.stop_reason == "60 s are over"
+
+
+def test_car_race_has_no_frame_count_limit_by_default(tmp_path, monkeypatch):
+    seen = spy_race(monkeypatch)
+    video = tmp_path / "cam.mp4"
+    write_video(video, 25)
+    run.main(["race", "--source", "car", "--video", str(video), "--out", str(tmp_path)])
+    assert seen["max_frames"] is None
+    assert isinstance(seen["source"], run.TimeLimitedSource)
+
+
+def test_a_max_frames_given_by_hand_stays_and_sim_keeps_1200(tmp_path):
+    assert run.parse_args(["race", "--source", "car", "--max-frames", "50"]).max_frames == 50
+    assert run.parse_args(["race", "--source", "car"]).max_frames is None
+    assert run.parse_args(["race", "--source", "sim"]).max_frames == 1200
