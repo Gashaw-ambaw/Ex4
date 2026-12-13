@@ -20,11 +20,15 @@ You need Python 3 (tested with 3.13 on Windows) and git. Run everything from the
 
 | Step | macOS | Windows |
 |---|---|---|
-| Get the code | `git clone <this repository's URL>` then `cd` into the folder | same |
+| Get the code | `git clone https://github.com/Gashaw-ambaw/Ex4.git` then `cd Ex4` | same |
 | Create the environment | `python3 -m venv .venv` | `py -m venv .venv` |
-| Activate it | `source .venv/bin/activate` | `.venv\Scripts\activate` |
+| Activate it | `source .venv/bin/activate` | PowerShell: `.venv\Scripts\Activate.ps1`<br>Git Bash: `source .venv/Scripts/activate` |
 | Install | `pip install -r requirements.txt` | same |
 | Check | `pytest` | same |
+
+After activating, the command line starts with `(.venv)`. If PowerShell says that running scripts is disabled, run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and activate again. The check ends with `... passed` and no
+`failed`.
 
 ## Usage
 
@@ -33,12 +37,16 @@ You need Python 3 (tested with 3.13 on Windows) and git. Run everything from the
 python run.py sim --speed 30
 ```
 It drives the K6 track and writes `outputs/sim/demo_s30_seed1.mp4`: the camera view with the yellow line, wheel % and
-speed %, next to a map from above. It takes a few minutes (127 s on one laptop, MEASURED 2026-12-13).
+speed %, next to a map from above. It takes a few minutes (127 s on one laptop, MEASURED 2026-12-13) and prints
+nothing until the end; then it prints the video path and the score (`lap=True departures=0 ...` = a clean lap).
+Open the video by double-clicking it.
 
 The same with a model of our real car on our track (measured from overhead videos, D37):
 ```
 python run.py sim --track track1 --car real --pilot real --speed 30
 ```
+The changed options appear in the file name (`demo_track1_realcar_realpilot_s30_seed1.mp4`).
+This lap is not clean yet: `lap=False departures=2` (MEASURED 2026-12-13, seed 1).
 
 | Option | Meaning |
 |---|---|
@@ -53,13 +61,18 @@ python run.py sim --track track1 --car real --pilot real --speed 30
 `python -m src.world.sim.bench` scores the pilot over 5 seeds (see [Benchmark](docs/benchmark.md)); it takes much longer.
 
 ### Overlay on a recorded FPV video
-Put the videos in `data/videos/`, then:
+Download the FPV videos (link under [Data](#data-drive-links)) into a new folder `data/videos/`, then:
 ```
 python -m src.pilot.overlay_video
 ```
 The overlay videos and a per-frame CSV are written to `outputs/overlay/`.
 
 ### The real car
+Try first without the car. This runs a race in the simulator and writes the two videos and the CSV to `outputs/dry/`:
+```
+python run.py race --source sim --speed 30 --out outputs/dry
+```
+
 1. Connect the laptop to the car's WiFi. Keep one person ready to catch the car: if the link drops it may keep driving.
 2. Race: `python run.py race --source car --speed 20`
 3. Stop by hand with Ctrl+C, **once**.
