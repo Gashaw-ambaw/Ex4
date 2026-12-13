@@ -60,10 +60,11 @@ def run_race(source: FrameSource, pilot: Pilot, sinks: list[CommandSink], record
             recorder.write(frame, output)
             count += 1
     finally:
-        # On exit (end, error, Ctrl+C): sinks first (the car receives STOP), then the source, then the files.
+        # On exit (end, error, Ctrl+C): sinks first (the car receives STOP), then the video files, then the source
+        # (so a camera that fails to close cannot leave the videos unreadable).
         # One failing close (e.g. a second Ctrl+C in the STOP burst) must not skip the others: all run, the first error is raised.
         errors = []
-        for close in [*(sink.close for sink in sinks), source.close, recorder.close]:
+        for close in [*(sink.close for sink in sinks), recorder.close, source.close]:
             try:
                 close()
             except BaseException as error:

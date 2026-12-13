@@ -153,8 +153,14 @@ class CarCommandSink(CommandSink):
     def close(self) -> None:
         if self.closed:
             return
-        self.closed = True
-        send_stop_burst(self.sock, self.address, self.stop_gap_s)
+        try:
+            send_stop_burst(self.sock, self.address, self.stop_gap_s)
+        finally:
+            # The burst closes the socket. Still open = Ctrl+C came before the first STOP, so close() may try again.
+            self.closed = self.sock.fileno() == -1
+
+
+CLOSE_JOIN_S = 1.0  # close() waits this long for the reader thread (ESTIMATE: far above one frame at 25 fps)
 
 
 class CarFrameSource(FrameSource):
@@ -231,4 +237,7 @@ class CarFrameSource(FrameSource):
         with self._cond:
             self._ended = True
             self._cond.notify_all()
-        self.capture.release()
+        # Release only after the reader left read(): an OpenCV capture is not safe to use from two threads.
+        self._thread.join(CLOSE_JOIN_S)
+        if not self._thread.is_alive():  # stuck in read(): leave it, the daemon thread ends with the program
+            self.capture.release()

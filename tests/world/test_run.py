@@ -495,9 +495,12 @@ class FakeCamera:
 
 def test_car_race_lasts_60_seconds_of_video_however_many_frames_that_is():
     # The first frame comes late (stream start), so the 60 s are counted from it, not from 0.
-    source = run.TimeLimitedSource(FakeCamera([2.0, 30.0, 61.9, 62.0]), seconds=60.0)
-    assert [source.latest().timestamp for _ in range(3)] == [2.0, 30.0, 61.9]
+    camera = FakeCamera([2.0, 30.0, 61.9, 62.0])
+    source = run.TimeLimitedSource(camera, seconds=60.0)
+    # The frame that reaches 60 s is still given (its CSV rows, D4); the race ends after it.
+    assert [source.latest().timestamp for _ in range(4)] == [2.0, 30.0, 61.9, 62.0]
     assert source.latest() is None
+    assert camera.index == 4  # and the camera is not waited for again
     assert source.stop_reason == "60 s are over"
 
 
@@ -508,6 +511,35 @@ def test_car_race_has_no_frame_count_limit_by_default(tmp_path, monkeypatch):
     run.main(["race", "--source", "car", "--video", str(video), "--out", str(tmp_path)])
     assert seen["max_frames"] is None
     assert isinstance(seen["source"], run.TimeLimitedSource)
+
+
+def test_a_max_frames_on_the_car_keeps_the_60_s_stop(tmp_path, monkeypatch):
+    seen = spy_race(monkeypatch)
+    video = tmp_path / "cam.mp4"
+    write_video(video, 25)
+    run.main(["race", "--source", "car", "--video", str(video), "--max-frames", "5000", "--out", str(tmp_path)])
+    assert seen["max_frames"] == 5000  # it can only end the race earlier
+    assert isinstance(seen["source"], run.TimeLimitedSource)
+
+
+@pytest.mark.parametrize("args", [
+    ["race", "--source", "car", "--video", ""],
+    ["race", "--source", "car", "--speed", "-5"],
+    ["race", "--source", "car", "--speed", "101"],
+    ["sim", "--speed", "500"],
+    ["probe", "--throttle", "0x90", "--seconds", "inf"],
+    ["probe", "--throttle", "0x90", "--seconds", "11"],
+    ["probe", "--throttle", "0x90", "--seconds", "-1"],
+])
+def test_empty_video_and_out_of_range_numbers_are_rejected(args):
+    with pytest.raises(SystemExit):
+        run.parse_args(args)
+
+
+def test_the_edges_of_speed_and_probe_seconds_are_accepted():
+    assert run.parse_args(["race", "--source", "car", "--speed", "100"]).speed == 100
+    assert run.parse_args(["sim", "--speed", "0"]).speed == 0
+    assert run.parse_args(["probe", "--throttle", "0x90", "--seconds", "10"]).seconds == 10
 
 
 def test_a_max_frames_given_by_hand_stays_and_sim_keeps_1200(tmp_path):

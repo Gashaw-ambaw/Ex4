@@ -33,13 +33,15 @@ class TimeLimitedSource:
         self.over = False
 
     def latest(self):
+        if self.over:  # do not wait for the camera again
+            return None
         frame = self.source.latest()
         if frame is None:
             return None
         if self.first is None:
             self.first = frame.timestamp
         self.over = frame.timestamp - self.first >= self.seconds
-        return None if self.over else frame
+        return frame  # also the frame that reached the limit: it has CSV rows (D4); the next call ends the race
 
     @property
     def stop_reason(self):
@@ -95,6 +97,12 @@ def track_arg(name: str) -> str:
     return name
 
 
+def video_arg(path: str) -> str:
+    if not path.strip():  # "" counts as "not given" later, and the race would drive the real car
+        raise argparse.ArgumentTypeError("--video needs a file name")
+    return path
+
+
 def number_arg(kind, low, high=None, low_ok=True):
     """An argparse type: a number >= low (> low when low_ok is False) and, if given, <= high."""
 
@@ -143,30 +151,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Ex4 entry point (D28).")
     sub = parser.add_subparsers(dest="command", required=True)
     sim = sub.add_parser("sim", help="drive LanePilot in the simulator and record a demo video")
-    sim.add_argument("--speed", type=int, default=15, help="max speed in %% (default 15)")
+    sim.add_argument("--speed", type=number_arg(int, 0, 100), default=15, help="max speed in %% (default 15)")
     sim.add_argument("--seed", type=int, default=1, help="image noise seed (default 1)")
     sim.add_argument("--max-frames", type=int, default=1200, help="1200 = 60 s at 20 Hz (default)")
     sim.add_argument("--out", type=Path, default=None, help="video file (default outputs/sim/demo_s<speed>_seed<seed>.mp4)")
     add_sim_options(sim)
     race = sub.add_parser("race", help="run a race and record the original and the overlay video")
     race.add_argument("--source", choices=["sim", "car"], required=True, help="where frames come from")
-    race.add_argument("--speed", type=int, default=15, help="max speed in %% (default 15)")
+    race.add_argument("--speed", type=number_arg(int, 0, 100), default=15, help="max speed in %% (default 15)")
     race.add_argument("--seed", type=int, default=1, help="simulator image noise seed (default 1)")
     race.add_argument("--max-frames", type=int, default=None,
-                      help="stop after this many frames (default: sim 1200 = 60 s; car no limit, it stops after 60 s)")
+                      help="stop after this many frames (default: sim 1200 = 60 s; the car always stops after 60 s)")
     race.add_argument("--name", default=None, help="race name in the file names (default <source>_s<speed>_seed<seed>)")
     race.add_argument("--out", type=Path, default=RACE_OUT, help="output folder (default outputs/races)")
     # Car only. Defaults (None) = the lecturer's values in src/world/car.py.
     race.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
     race.add_argument("--car-port", type=port_arg, default=None, help="car UDP control port (default 23458)")
-    race.add_argument("--video", default=None, help="video file instead of the car camera (test without the car)")
+    race.add_argument("--video", type=video_arg, default=None, help="video file instead of the car camera (test without the car)")
     race.add_argument("--frame-timeout", type=number_arg(float, 0, 10, low_ok=False), default=None,
                       help="car only: seconds without a new frame before STOP (default 1.0, max 10; the car is blind meanwhile)")
     add_sim_options(race)
     probe = sub.add_parser("probe", help="car day: send raw steering/throttle bytes for a few seconds, then STOP")
     probe.add_argument("--throttle", type=throttle_arg, required=True, help="throttle byte in hex, 0x80 (stop) .. 0xC0")
     probe.add_argument("--steer", type=steer_arg, default=0x80, help="steering byte in hex, 0x40 (left) .. 0xC0 (right), default 0x80")
-    probe.add_argument("--seconds", type=float, default=2.0, help="how long to send (default 2)")
+    probe.add_argument("--seconds", type=number_arg(float, 0, 10), default=2.0, help="how long to send, 0..10 (default 2)")
     probe.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
     probe.add_argument("--car-port", type=port_arg, default=None, help="car UDP control port (default 23458)")
     args = parser.parse_args(argv)
@@ -308,8 +316,7 @@ def run_race_cmd(args: argparse.Namespace) -> int:
         else:
             source = car.CarFrameSource(url=car.RTSP_URL, timeout_s=timeout_s)
         fps = source.fps  # the rate the stream reports (fallback 25), so the videos play at real speed
-        if args.max_frames is None:  # a frame count given by hand replaces the 60 s
-            source = TimeLimitedSource(source, CAR_RACE_SECONDS)
+        source = TimeLimitedSource(source, CAR_RACE_SECONDS)  # always on the car; --max-frames can only end earlier
         print(f"fps={fps:g} (from the stream; 25 if it reports none). On car day compare with frames / seconds.")
         # A --video dry run must not drive the real car (the laptop may be on the car WiFi): default to the laptop itself.
         default_ip = "127.0.0.1" if args.video else car.CAR_IP

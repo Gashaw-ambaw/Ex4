@@ -202,7 +202,7 @@ def test_source_returns_none_when_the_stream_hangs():
     assert source.latest() is None  # no new frame within timeout_s: the race ends, the sinks send STOP
     assert time.monotonic() - start < 1.0
     source.close()
-    assert capture.released.is_set()
+    capture.released.set()  # the reader is still stuck here, so close() left the capture alone: free the test's thread
 
 
 def test_default_timeouts_are_the_estimates_of_the_plan():
@@ -354,6 +354,9 @@ class FlakySocket:
     def close(self):
         self.real.close()
 
+    def fileno(self):
+        return -1  # asked only after close()
+
 
 def test_probe_still_sends_the_other_stops_when_one_send_fails(receiver, monkeypatch):
     import src.world.car as car_module
@@ -437,3 +440,74 @@ def test_paced_true_uses_the_fps_of_the_stream():
     source = CarFrameSource(capture=FakeCapture(0, fps=50.0), timeout_s=0.2, pace_fps=True)
     assert source.pace_fps == 50.0
     source.close()
+
+
+class BusyCapture(FakeCapture):
+    """A real capture does not wake read() on release(): it notes a release that happens during a read."""
+
+    def __init__(self, read_s):
+        super().__init__(10_000, delay=read_s)
+        self.reading = False
+        self.released_while_reading = False
+
+    def read(self):
+        self.reading = True
+        result = super().read()
+        self.reading = False
+        return result
+
+    def release(self):
+        self.released_while_reading = self.reading
+        super().release()
+
+
+def test_close_waits_for_the_reader_before_releasing_the_capture():
+    capture = BusyCapture(read_s=0.2)
+    source = CarFrameSource(capture=capture)
+    source.latest()  # the reader thread is now inside the next read()
+    source.close()
+    assert capture.released.is_set() and not capture.released_while_reading
+
+
+def test_close_does_not_release_a_capture_that_is_stuck_in_read(monkeypatch):
+    import src.world.car as car_module
+
+    monkeypatch.setattr(car_module, "CLOSE_JOIN_S", 0.1)
+    capture = FakeCapture(1, hang=True)
+    source = CarFrameSource(capture=capture, timeout_s=0.1)
+    source.latest()
+    start = time.monotonic()
+    source.close()
+    assert time.monotonic() - start < 1.0  # close() never hangs
+    assert not capture.released.is_set()  # not safe while the other thread is inside it
+    capture.released.set()  # let the test's thread end
+
+
+def test_a_close_interrupted_before_the_stop_can_be_repeated(receiver, monkeypatch):
+    import src.world.car as car_module
+
+    def ctrl_c(*_):
+        raise KeyboardInterrupt
+
+    sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0)
+    with monkeypatch.context() as m:
+        m.setattr(car_module, "send_stop_burst", ctrl_c)  # Ctrl+C before any STOP left
+        with pytest.raises(KeyboardInterrupt):
+            sink.close()
+    sink.close()
+    assert received(receiver) == [LECTURER_STOP] * STOP_REPEATS
+
+
+def test_no_false_warning_after_a_fully_sent_burst_that_was_interrupted(receiver, monkeypatch, capsys):
+    import src.world.car as car_module
+
+    def ctrl_c(_):
+        raise KeyboardInterrupt
+
+    sink = CarCommandSink("127.0.0.1", receiver.getsockname()[1], stop_gap_s=0.01)
+    with monkeypatch.context() as m:
+        m.setattr(car_module.time, "sleep", ctrl_c)  # Ctrl+C between the STOPs
+        with pytest.raises(KeyboardInterrupt):
+            sink.close()
+    sink.close()
+    assert "STOP NOT SENT" not in capsys.readouterr().out
