@@ -239,6 +239,8 @@ outputs/*
 outputs/races/*
 !outputs/races/.gitkeep
 !outputs/races/*.csv
+# Race videos (original + overlay) are kept in the repo
+!outputs/races/*.mp4
 
 # --- Secrets (.env itself is ignored above) ---
 .env.*
