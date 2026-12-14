@@ -157,6 +157,23 @@ list in `bench.py` changed), wheelbase 4.5 cm, seeds 1..5, 60 s per run, `python
 - 40 %: 5/5 clean, 0 departures, 15/15 checkpoints, lap 34.0-34.4 s.
 - Same as B's 2026-12-08 run (43 s / 34 s): the real-car vision and control fixes did not change the simulator result.
 
+**2026-12-14, A's real-car profile cb3c7a0 against ee6fde5, measured car in the simulator (MEASURED, B).** Settings:
+`--car real --pilot real --speed 30 --throttle-max 0xA0` (A's new speed table assumes `0xA0`), seeds 1..5, up to 60 s,
+a run ends after 0.75 s off the road. Medians. The old code ran with the same settings (a temporary script).
+
+| Track, setting | Clean laps | First time off road, old -> new | Checkpoints, old -> new |
+|---|---|---|---|
+| `track1` | 0/5 -> 0/5 | 5.2 -> 13.3 s | 5 -> 6 of 12 |
+| `track1`, `--turn-gas 70` | 0/5 -> 0/5 | 4.1 -> 7.0 s | 4 -> 6 of 12 |
+| `road1` | 0/5 -> 0/5 | 9.6 -> 21.2 s | 4 -> 9 of 12 |
+| `road1`, `--turn-gas 70` | 0/5 -> 0/5 | 4.5 -> 7.0 s | 4 -> 12 of 12 (full lap 5/5, about 17 s, 2 departures) |
+
+- The new profile drives further before it leaves the road, but no clean lap on these two tracks.
+- One run, e.g.: `python run.py sim --track road1 --car real --pilot real --speed 30 --throttle-max 0xA0 --turn-gas 70 --seed 1`.
+- A reports clean laps on the lecturer's tracks with a road of 14 cm or wider (commit cb3c7a0). B did not reproduce
+  that: the settings and track sizes of A's run are not known to B.
+- Limit: track sizes are ESTIMATE, and the simulator is not yet shown to match the car.
+
 ## Real-car races
 - **Car:** Telecar FPV 6401. RTSP 1280x720 at 26.3 fps (stream alone) and 25.3 fps (race loop), MEASURED. UDP control.
 - **Track:** our hand-drawn peanut on a glossy white sheet, 100x70 cm, black solid edges, black centre dashes, road
