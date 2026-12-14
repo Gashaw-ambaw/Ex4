@@ -27,18 +27,31 @@ class LanePilotConfig:
 # speed is brought down to <= 40 % of the throttle range before the curve; speeding up is gentler. The
 # simulator keeps the defaults (its car brakes at once and lags 0.1 s): there these values cost lap time.
 REAL_CAR_CONTROL = dict(
-    latency_s=0.25,  # measured on the 2026-12-09 races (command -> camera turning), 0.2-0.3 s
+    latency_s=0.42,  # total loop delay measured 2026-12-13 (outputs/measure: 0.40-0.45 s before anything moves)
     predict_pose=True,  # aim from where the car will be after latency_s
+    lookahead_cm=15.0,  # (default 12) lecturer tracks #1-#3 in the measured simulator: same or better on every track and
+    #                     scale, 7/7 clean laps with no wheel on the line where 12 gave 5-6/7 (outputs/pilot_tune/lecturer)
+    # Speed % -> cm/s on paper with --throttle-max 0xA0 (2026-12-13 overhead tests: 0x93 16.3, 0x95 21.2, 0x97 25.6,
+    # 0x99 29.3, 0x9A 31.3, 0x9B 32.8 cm/s), used for the distance driven during latency_s (was 60 cm/s x %).
+    # Below 26 % the byte is 0x91/0x92: the car barely moves (ESTIMATE). Other --throttle-max: recompute the table.
+    speed_table_cm_s=((0.0, 0.0), (25.0, 6.0), (26.0, 16.3), (40.0, 21.2), (50.0, 25.6), (60.0, 29.3), (65.0, 31.3),
+                      (70.0, 32.8)),
+    min_speed=26.0,  # never 0x91/0x92 while following (with --throttle-max 0xA0 26 % = 0x93, the slowest byte that
+    #                  really moves the car; 0x92 may stall it). Needs --speed >= 26
     ahead_max_speed=40.0,  # % ; speed cap when a curve is visible ahead...
     turn_ahead_full_deg=45.0,  # ...i.e. some part of the visible path points 45 degrees away from the car
     accel=30.0,  # % per second (was 60: 20 -> 79 % on a 1.3 s straight in run 6)
     accel_turning=20.0,  # % per second while a curve is visible ahead
     # Steering and turns of the real car (2026-12-10 evening, quarter circles at 0x96 filmed from above, about
     # +-25 %; see controller_notes.md "Real steering, 2026-12-10"). The first values (20 / 14 cm) are superseded.
-    min_radius_left_cm=12.0,  # full left (0x40): 10-13 cm measured
-    min_radius_right_cm=12.0,  # full right (0xC0): 12-15 cm measured; 12 on both sides
-    dead_zone_left=10.0,  # 25 % (0x60) turns only on a ~55 cm radius: about 10 wheel points do nothing
-    dead_zone_right=10.0,  # not measured on the right: same value assumed
+    # Steering measured from above 2026-12-13 (outputs/measure/analysis/results.md 2.2-2.3): curvature linear in wheel %,
+    # but the real straight is wheel ~45.5 (trim +4.5) with a 3.7-point dead band around it. Seen from wheel 50: the
+    # car needs ~8.2 points before it turns LEFT and turns right at once; full left R 15.6 cm, full right R 12.9 cm.
+    # Do NOT pass race.py --dead-zone (it would set both sides to the same value again).
+    min_radius_left_cm=15.6,  # full left (0x40), rear axle, 15.2-15.9 measured
+    min_radius_right_cm=12.9,  # full right (0xC0), 12.5-13.0 measured
+    dead_zone_left=8.2,  # trim 4.5 + dead band 3.7
+    dead_zone_right=0.0,  # wheel 50 already turns slightly right (drift R 3-8 m)
     turn_min_speed=50.0,  # % at full lock = 0x97 with --throttle-max 0xA0 (0x92 with 0x96): even at 0x96 the car
     #                       crawls (~3 cm/s) at full lock. Never above the speed cap (set_max_speed / --speed)
     search_min_speed=50.0,  # line lost: search at the turn floor (0x97 with 0xA0), not 20 % (the car did not move

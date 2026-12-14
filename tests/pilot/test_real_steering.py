@@ -121,12 +121,23 @@ def test_new_options_are_off_by_default_and_on_in_the_real_car_profile() -> None
     for key in NEW_KEYS:
         assert key in REAL_CAR_CONTROL
         assert getattr(real, key) == REAL_CAR_CONTROL[key]
-    assert real.min_radius_left_cm == 12.0 and real.min_radius_right_cm == 12.0  # 2026-12-10 evening (20/14 superseded)
+    assert real.min_radius_left_cm == 15.6 and real.min_radius_right_cm == 12.9  # measured from above 2026-12-13
     assert real.turn_min_speed == 50.0  # 0x97 with --throttle-max 0xA0
     assert real.search_min_speed == real.turn_min_speed  # a lost car searches at the turn floor (races 10-11)
     assert real.corner_turn_in_cm is None  # corner turn-in: worse in the simulator, not used
-    assert real.dead_zone_left > 0 and real.dead_zone_right > 0 and real.turn_min_speed > real.min_speed
+    assert real.dead_zone_left == 8.2 and real.dead_zone_right == 0.0  # trim 4.5 + band 3.7: only the left side is dead
+    assert real.turn_min_speed > real.min_speed
     assert real.racing_shift == 0.0  # racing line: implemented, but off in the profile (no gain in the simulator)
+
+
+def test_speed_table_gives_the_real_speed_for_the_latency_distance() -> None:
+    plain = LaneController(ControllerConfig(top_speed_cm_s=60.0))
+    assert plain.speed_cm_s(50.0) == pytest.approx(30.0)  # no table: linear, as before
+    real = LaneController(real_car_config(CameraModel(pitch_deg=-2.3)).controller)
+    assert real.speed_cm_s(30.0) == pytest.approx(16.3 + (21.2 - 16.3) * 4 / 14)
+    assert real.speed_cm_s(65.0) == pytest.approx(31.3)
+    assert real.speed_cm_s(100.0) == pytest.approx(32.8)  # flat above the last point
+    assert real.speed_cm_s(0.0) == 0.0
 
 
 @pytest.mark.parametrize("bad", [dict(min_radius_left_cm=0.0), dict(dead_zone_right=50.0), dict(racing_shift=1.5),

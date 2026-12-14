@@ -92,7 +92,7 @@ def test_anticipation_changes_nothing_without_an_s(est: LaneEstimate) -> None:
 
 
 def test_no_boost_while_the_line_ahead_turns_the_other_way() -> None:
-    boost = dict(REAL_CAR_CONTROL, turn_boost_speed=65.0)
+    boost = dict(REAL_CAR_CONTROL, turn_boost_speed=65.0, lookahead_cm=12.0)  # the synthetic S is built for 12 cm
     cmds, ctrl = run(SHARP_RIGHT_THEN_LEFT, 80, **boost)
     assert cmds[-1].wheel >= 85 and cmds[-1].speed > 30  # near full right lock: the boost lifts the speed above the cap
     gated, gctrl = run(SHARP_RIGHT_THEN_LEFT, 80, **dict(boost, s_no_boost=True))

@@ -97,6 +97,8 @@ class ControllerConfig:
     wheelbase_cm: float = 6.0
     max_steer_deg: float = 30.0  # wheel 0 / 100 = this steering angle to the left / right
     top_speed_cm_s: float = 60.0  # speed at 100 %, used to add the distance driven during latency_s
+    speed_table_cm_s: tuple = ()  # ((speed %, cm/s), ...) measured on the car, increasing %: replaces the linear
+    #                               speed % x top_speed_cm_s above (the real car is far from linear in %); () = off
 
     jump_cm: float = 8.0  # a target point that moved more than this sideways since the previous accepted
     jump_hold_s: float = 0.25  # frame is ignored (handled like a lost line) for at most this long: the line on
@@ -682,7 +684,7 @@ class LaneController:
                 pixels.append((float(x), float(y)))
         if not ground:  # the line is only seen near the horizon (or it is a blob there): not usable = lost
             return None
-        v_cm_s = self._speed / 100.0 * cfg.top_speed_cm_s
+        v_cm_s = self.speed_cm_s(self._speed)
         look = cfg.lookahead_cm + cfg.latency_s * v_cm_s
         aim = ground
         if cfg.predict_pose:
@@ -742,6 +744,18 @@ class LaneController:
         ahead = _clip(_max_angle(ground) / math.radians(cfg.turn_ahead_full_deg), 0.0, 1.0)
         visible = max(math.hypot(*g) for g in ground)
         return raw, centre_right, curvature, bend, target, ahead, visible, path_k, racing
+
+    def speed_cm_s(self, percent: float) -> float:
+        """Car speed (cm/s) for a speed %: linear interpolation in speed_table_cm_s, else percent x top_speed_cm_s."""
+        table = self.config.speed_table_cm_s
+        if not table:
+            return percent / 100.0 * self.config.top_speed_cm_s
+        if percent <= table[0][0]:
+            return float(table[0][1])
+        for (p0, v0), (p1, v1) in zip(table, table[1:]):
+            if percent <= p1:
+                return v0 + (v1 - v0) * (percent - p0) / (p1 - p0)
+        return float(table[-1][1])
 
     def _from_predicted_pose(self, ground: list[tuple[float, float]], dist: float) -> list[tuple[float, float]]:
         """Path points seen from where the car will be after driving ``dist`` cm on its current wheel."""
