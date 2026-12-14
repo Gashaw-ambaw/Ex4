@@ -183,6 +183,21 @@ class ControllerConfig:
     #                                             on the car's side of it, instead of the blind search (None = off)
     edge_follow_range_cm: float = 30.0  # ...only an edge with a point this close to the car
 
+    # Corner cutting (2026-12-14, lecturer track #1 at its real size in the measured simulator). OFF by default. The car
+    # follows the dashed line moved sideways towards the INSIDE of the bend it sees ahead (left bend: to the left; right
+    # bend: to the right; the same rule on both sides and on every track): a tight bend is then driven on a wider circle,
+    # which a car with a wide turning circle (left 15.6 cm) can follow. See docs/pilot/controller_notes.md.
+    corner_cut_cm: float = 0.0  # cm at most (0 = off)
+    corner_cut_full_radius_cm: float = 25.0  # the full shift for a bend this tight or tighter (linear from straight)
+    corner_cut_window_cm: float = 25.0  # the bend is measured on this much of the visible path
+    corner_cut_rate: float = 15.0  # cm per second: the shift never jumps from one frame to the next
+    # Wide entry for LEFT bends (2026-12-14, lab runs essai1/5/6 on lecturer track #1: the car turns less tightly to the
+    # left, 15.6 cm, than the dashed line of a hairpin asks, so following the line it runs late and off the outer edge).
+    # When a left bend is seen ahead, the dashed line is followed moved to the RIGHT (the outside of that bend) by up to
+    # left_wide_cm: the car arrives on the outer half of the road and has room for its wide left circle. 0 = off.
+    # Uses the same bend measure and rate limit as corner cutting (corner_cut_full_radius_cm, _window_cm, _rate).
+    left_wide_cm: float = 0.0
+
     reacquire_s: float = 0.05  # after a loss a new line must stay at the same place this long (2-3 frames)...
     reacquire_against_s: float = 0.4  # ...or this long if it asks to turn the other way than the search
     #                                  (a blob or a kerb seen after a loss is not followed)
@@ -244,6 +259,9 @@ class ControllerConfig:
             raise ValueError("turn_boost_speed must be in 0..100 (or None)")
         if not 0 <= self.turn_boost_from < self.turn_boost_full <= 50 or self.turn_boost_accel <= 0:
             raise ValueError("need 0 <= turn_boost_from < turn_boost_full <= 50 and turn_boost_accel > 0")
+        if self.left_wide_cm < 0 or self.corner_cut_cm < 0 or self.corner_cut_full_radius_cm <= 0 or self.corner_cut_window_cm <= 0 \
+                or self.corner_cut_rate <= 0:
+            raise ValueError("need corner_cut_cm >= 0 and corner_cut_full_radius_cm, _window_cm, _rate > 0")
         if not 0 <= self.s_anticipation <= 2 or self.s_no_boost_k < 0:
             raise ValueError("need 0 <= s_anticipation <= 2 and s_no_boost_k >= 0")
         if self.racing_window_cm <= 0 or not 0 < self.tight_slow_from < 1:
@@ -338,6 +356,20 @@ def racing_shift_cm(bend: float, fraction: float, road_width_cm: float, full_rad
     Linear in the bend from 0 (straight) to ``fraction`` x half the road width at a radius of ``full_radius_cm`` or
     tighter, never more: the target stays well inside the road whatever the detector reports."""
     return fraction * road_width_cm / 2.0 * _clip(bend * full_radius_cm, -1.0, 1.0)
+
+
+def _folded(path: list[tuple[float, float]], window: float) -> bool:
+    """True if the first ``window`` cm of the path zig-zags: its length is more than twice the straight distance
+    between its ends (a half circle seen whole gives 1.6). Then its bend cannot be measured."""
+    length = 0.0
+    end = path[0]
+    for a, b in zip(path, path[1:]):
+        length += math.hypot(b[0] - a[0], b[1] - a[1])
+        end = b
+        if length >= window:
+            break
+    chord = math.hypot(end[0] - path[0][0], end[1] - path[0][1])
+    return length > 2.0 * chord
 
 
 def _normal_right(pts: list[tuple[float, float]], i: int) -> tuple[float, float]:
@@ -468,6 +500,8 @@ class LaneController:
         self._edge_cm = 0.0  # signed sideways distance to the nearest edge in the last frame (debug)
         self._edge_following = False  # line lost, steering along an edge (debug)
         self._edges: tuple = ()  # floor edges of the current frame (edge follow while lost)
+        self._cut = 0.0  # current corner-cutting shift, cm (+ = right), rate-limited
+        self._dt = self.config.nominal_dt  # time since the previous frame (corner cutting rate)
 
     def set_max_speed(self, percent: float) -> None:
         """Change the speed cap at runtime (web app, D5). Clamped to 0..100."""
@@ -480,6 +514,7 @@ class LaneController:
         if dt <= 0:
             dt = cfg.nominal_dt
         dt = min(dt, cfg.max_dt)
+        self._dt = dt
         self._last_t = timestamp
 
         steer = self._steering(estimate, width, height) if estimate.found and len(estimate.points) >= 2 else None
@@ -692,6 +727,10 @@ class LaneController:
             look = cfg.lookahead_cm
             if not aim:
                 return None
+        if cfg.corner_cut_cm > 0 or cfg.left_wide_cm > 0:
+            aim = self._cut_corner(aim)
+            if not aim:
+                return None
         (fwd, right), k = _point_at_distance(aim, look)
         target = pixels[min(k, len(pixels) - 1)]
         centre_right = right  # the jump check always uses the middle line, never the racing line
@@ -744,6 +783,34 @@ class LaneController:
         ahead = _clip(_max_angle(ground) / math.radians(cfg.turn_ahead_full_deg), 0.0, 1.0)
         visible = max(math.hypot(*g) for g in ground)
         return raw, centre_right, curvature, bend, target, ahead, visible, path_k, racing
+
+    def _cut_corner(self, path: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        """The floor path moved sideways towards the inside of the bend seen ahead (corner_cut_cm, rate-limited)."""
+        cfg = self.config
+        goal = 0.0
+        if len(path) >= 2:
+            k = path_bend(path, 0, cfg.corner_cut_window_cm)  # 1/cm, + = bend to the right
+            if _folded(path, cfg.corner_cut_window_cm):  # the line curls round (far tighter than the car): no cut
+                k = 0.0
+            share = min(abs(k) * cfg.corner_cut_full_radius_cm, 1.0)
+            if k < 0 and cfg.left_wide_cm > 0:  # left bend ahead: wide entry, to the right (outside)
+                # only BEFORE the bend (the first 10 cm still straight): once the car is in it, it follows the line
+                # again and turns at full lock (lab essai7: kept wide in the first corner, it left the sheet)
+                near = path_bend(path, 0, 10.0)
+                goal = cfg.left_wide_cm * share if abs(near) < 1.0 / 40.0 else 0.0
+            elif cfg.corner_cut_cm > 0 and k:
+                goal = math.copysign(cfg.corner_cut_cm * share, k)
+        self._cut = self._towards(self._cut, goal, cfg.corner_cut_rate * self._dt)
+        if self._cut == 0.0 or len(path) < 2:
+            return path
+        out = []
+        for i, (f, r) in enumerate(path):
+            nf, nr = _normal_right(path, i)
+            q = (f + self._cut * nf, r + self._cut * nr)
+            if q[0] > 0:
+                out.append(q)
+        out.sort(key=lambda q: math.hypot(*q))
+        return out
 
     def speed_cm_s(self, percent: float) -> float:
         """Car speed (cm/s) for a speed %: linear interpolation in speed_table_cm_s, else percent x top_speed_cm_s."""

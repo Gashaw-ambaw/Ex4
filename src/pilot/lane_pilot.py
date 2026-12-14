@@ -29,6 +29,10 @@ class LanePilotConfig:
 REAL_CAR_CONTROL = dict(
     latency_s=0.42,  # total loop delay measured 2026-12-13 (outputs/measure: 0.40-0.45 s before anything moves)
     predict_pose=True,  # aim from where the car will be after latency_s
+    left_wide_cm=3.5,  # wide entry before left bends only (controller.py); 3 cm kept IN the bend left the sheet (essai7),
+    #                   2 cm before it was not enough (essai8-10: still near the middle at turn-in)
+    corner_cut_window_cm=35.0,  # left bends are seen earlier, so the car is on the right side when it turns in
+    corner_cut_rate=25.0,  # cm/s: 3.5 cm in ~0.15 s
     lookahead_cm=15.0,  # (default 12) lecturer tracks #1-#3 in the measured simulator: same or better on every track and
     #                     scale, 7/7 clean laps with no wheel on the line where 12 gave 5-6/7 (outputs/pilot_tune/lecturer)
     # Speed % -> cm/s on paper with --throttle-max 0xA0 (2026-12-13 overhead tests: 0x93 16.3, 0x95 21.2, 0x97 25.6,
