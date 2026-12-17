@@ -246,7 +246,7 @@ def test_race_car_pilot_real_uses_a_real_car_set_and_the_car_camera(tmp_path, mo
     write_video(video, 20)
     seen = spy_race(monkeypatch)
     run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--pilot", "real",
-              "--out", str(tmp_path)])
+              "--speed", "30", "--throttle-max", "0xA0", "--out", str(tmp_path)])
     cfg = seen["pilot"].config
     assert cfg.controller.latency_s == REAL_CAR_CONTROL["latency_s"]
     assert cfg.detector.camera is cfg.controller.camera
@@ -254,18 +254,30 @@ def test_race_car_pilot_real_uses_a_real_car_set_and_the_car_camera(tmp_path, mo
 
 
 def test_race_car_default_name_says_real_pilot():
-    assert run.parse_args(["race", "--source", "car", "--pilot", "real"]).name == "car_s15_realpilot"
+    args = ["race", "--source", "car", "--pilot", "real", "--speed", "30", "--throttle-max", "0xA0"]
+    assert run.parse_args(args).name == "car_s30_tmA0_realpilot"
 
 
-def test_race_car_takes_turn_gas_and_the_pilot_dead_zone(tmp_path, monkeypatch):
-    # On the car --dead-zone is the PILOT's compensation (A's name); --turn-gas = A's turn throttle boost.
+def test_race_car_takes_turn_gas_and_keeps_the_measured_dead_zones(tmp_path, monkeypatch):
+    # --turn-gas = A's turn throttle boost. The real profile keeps its measured per-side dead zones (8.2 left, 0 right).
     video = tmp_path / "v.mp4"
     write_video(video, 20)
     seen = spy_race(monkeypatch)
     run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--pilot", "real",
-              "--turn-gas", "60", "--dead-zone", "5", "--out", str(tmp_path)])
+              "--speed", "30", "--throttle-max", "0xA0", "--turn-gas", "60", "--out", str(tmp_path)])
     controller = seen["pilot"].config.controller
     assert controller.turn_boost_speed == 60
+    assert (controller.dead_zone_left, controller.dead_zone_right) == (8.2, 0.0)
+
+
+def test_race_car_default_pilot_still_takes_the_dead_zone(tmp_path, monkeypatch):
+    # Only the real profile refuses --dead-zone; A's default pilot has one value for both sides.
+    video = tmp_path / "v.mp4"
+    write_video(video, 20)
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--dead-zone", "5",
+              "--out", str(tmp_path)])
+    controller = seen["pilot"].config.controller
     assert (controller.dead_zone_left, controller.dead_zone_right) == (5, 5)
 
 
@@ -301,8 +313,8 @@ def test_impossible_frame_timeouts_are_rejected(bad, capsys):
 
 def test_race_car_name_says_the_pilot_options():
     args = run.parse_args(["race", "--source", "car", "--speed", "30", "--pilot", "real", "--turn-gas", "60",
-                           "--dead-zone", "5"])
-    assert args.name == "car_s30_dz5_realpilot_gas60"
+                           "--throttle-max", "0xA0"])
+    assert args.name == "car_s30_tmA0_realpilot_gas60"
 
 
 def test_turn_gas_above_100_is_rejected(capsys):
@@ -546,3 +558,31 @@ def test_a_max_frames_given_by_hand_stays_and_sim_keeps_1200(tmp_path):
     assert run.parse_args(["race", "--source", "car", "--max-frames", "50"]).max_frames == 50
     assert run.parse_args(["race", "--source", "car"]).max_frames is None
     assert run.parse_args(["race", "--source", "sim"]).max_frames == 1200
+
+
+# --pilot real on the car: A's profile was measured with --throttle-max 0xA0 and never goes below its min_speed.
+REAL_ON_CAR = ["race", "--source", "car", "--pilot", "real"]
+
+
+@pytest.mark.parametrize("extra, message", [
+    (["--speed", "30"], "--throttle-max 0xA0"),  # default 0x96: the speed table is wrong and the car crawls
+    (["--speed", "30", "--throttle-max", "0x96"], "--throttle-max 0xA0"),
+    (["--speed", "20", "--throttle-max", "0xA0"], "--speed"),  # under min_speed the car barely moves
+    (["--throttle-max", "0xA0"], "--speed"),  # the default speed is 15
+    (["--speed", "30", "--throttle-max", "0xA0", "--dead-zone", "5"], "--dead-zone"),  # would overwrite 8.2 / 0
+])
+def test_real_pilot_on_the_car_refuses_settings_that_break_its_profile(extra, message, capsys):
+    with pytest.raises(SystemExit):
+        run.parse_args([*REAL_ON_CAR, *extra])
+    assert message in capsys.readouterr().err
+
+
+def test_real_pilot_on_the_car_accepts_the_measured_settings():
+    run.parse_args([*REAL_ON_CAR, "--speed", "30", "--throttle-max", "0xA0", "--turn-gas", "65"])
+    from src.pilot.lane_pilot import REAL_CAR_CONTROL
+
+    run.parse_args([*REAL_ON_CAR, "--speed", str(int(REAL_CAR_CONTROL["min_speed"])), "--throttle-max", "0xA0"])
+
+
+def test_the_default_pilot_on_the_car_is_not_checked():
+    run.parse_args(["race", "--source", "car", "--speed", "10", "--dead-zone", "5"])

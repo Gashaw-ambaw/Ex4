@@ -147,6 +147,26 @@ def sim_tag(args: argparse.Namespace) -> str:
     return "".join(f"_{p}" for p in parts if p)
 
 
+REAL_PILOT_THROTTLE_MAX = 0xA0  # A's real-car profile was measured with this byte at 100 % (its speed table assumes it)
+
+
+def check_real_pilot_on_car(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Refuse the settings that make A's real-car profile wrong on the real car (project check, 2026-12-14).
+
+    With another throttle max the speed table is wrong, below min_speed the car barely moves, and --dead-zone would
+    overwrite the measured left/right dead zones with one value. A refusal is safer than a warning: the car moves.
+    """
+    from src.pilot.lane_pilot import REAL_CAR_CONTROL
+
+    if args.throttle_max != REAL_PILOT_THROTTLE_MAX:
+        parser.error(f"--pilot real needs --throttle-max 0x{REAL_PILOT_THROTTLE_MAX:X} on the car (its speed table assumes it)")
+    min_speed = math.ceil(REAL_CAR_CONTROL["min_speed"])
+    if args.speed < min_speed:
+        parser.error(f"--pilot real needs --speed {min_speed} or more on the car (below it the car barely moves)")
+    if args.dead_zone is not None:
+        parser.error("--pilot real does not take --dead-zone on the car (it would replace the measured left/right values)")
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Ex4 entry point (D28).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -197,6 +217,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         from src.world.car import THROTTLE_MAX
 
         args.throttle_max = THROTTLE_MAX
+    if args.command == "race" and args.source == "car" and args.pilot == "real":
+        check_real_pilot_on_car(parser, args)
     if args.command == "race" and args.source == "sim" and args.max_frames is None:
         args.max_frames = SIM_MAX_FRAMES
     if args.command == "race" and args.name is None:
