@@ -81,6 +81,10 @@ A's real-car settings: `python run.py race --source car --pilot real --speed 30 
 more throttle at full lock). `run.py` refuses `--pilot real` on the car without `--throttle-max 0xA0`, with `--speed` under 26,
 or with `--dead-zone` (they break the profile).
 
+After a run that left the road, find where and why from its original video and CSV (nothing is sent to the car):
+`python -m src.world.locate_failure outputs/races/<date>_<name>_original.mp4 --csv outputs/races/<date>_<name>.csv --speed 30 --turn-gas 65`.
+Use the same `--speed` and `--turn-gas` as the run. It prints the segments (line lost, full lock), a verdict and 3 pictures.
+
 It writes the original video, the overlay video and a CSV (`time, frame, wheel, speed`) to `outputs/races/`.
 Before the first run read [car day](docs/world/car_day.md). `python run.py race --help` lists all the options.
 
