@@ -33,6 +33,7 @@ the car picked up by hand, camera shake / motion blur, other parts of the track 
    "coloured" if max(B,G,R) − min(B,G,R) >= 60; a blob whose box + 6 px ring is more than 5 % coloured
    is a kerb block (white block of a red/white kerb, yellow block), not a dash. Dashes and the
    black/white track measure 0 %; the test changes nothing on grey tracks.
+   Since 2026-12-17 the colour of the sheet itself is not "coloured" (see "Coloured sheets").
    **Relative contrast (2026-12-08):** a blob's strongest black-hat/top-hat value must be >= 0.4 × the
    strongest blob of the frame (faint grey painted chevrons are dropped; relative, so it follows the light).
 4. Chaining **on the floor** (2026-12-08, `ground_chaining`): each dash centre is projected onto the
@@ -314,6 +315,55 @@ essai17 (5,006 frames; `outputs/vision_edges/same.py`).
 Tests: `tests/pilot/test_road_edges.py`. Synthetic floor images cover: edges on both sides with the dashes still
 followed; edges off by default; edges reported when the line is lost; a broken solid line (chained before, rejected
 now); dashes beyond an edge (followed before, not now); config validation; time.
+
+## Coloured sheets (2026-12-17)
+
+**Problem.** On the lecturer's pink sheet the line was almost always lost. The sheet itself has chroma 70-90, above
+`colour_chroma` (60), so every dash had "coloured" neighbours and was rejected as a kerb block.
+
+**Fix** (`sheet_colour`, on by default, no setting per track). A pixel is "coloured" only if its chroma is >= 60 AND
+it is still >= 60 after removing the part that is a shade of the sheet (from grey up to 1.5 x the sheet colour, so
+shadow, blur and light spots are allowed). Where the sheet colour comes from:
+- no line found yet: the median of the track pixels just in front of the car (lowest 40 % of the region);
+- then: the median around the chained dashes, learned slowly (10 % per found frame). A frame that shows mostly grey
+  floor does not change it;
+- line lost for more than 90 frames: both, and the next line found sets the colour again;
+- a sheet with chroma < 25 counts as grey: the test is then exactly the old one.
+
+**Why not just switch the colour test off?** On the pink runs it gives the same result. But on the K6 mat in the
+simulator (default profile, speed 20 and 30 %, seeds 1-3) the old and the new test give 6/6 clean laps with the same
+output in every frame, and without the test the car leaves the road in 2 of the 6 runs.
+
+**Replay of the recorded runs** (real-car profile, open loop, CSV times):
+
+| Run | Sheet | Line found, before -> after |
+|---|---|---|
+| 2026-12-17 lect2_ref2, t <= 5 s | pink | 4.1 -> 97.9 % (lost: the last 3 frames, no dash chain in view) |
+| 2026-12-17 lect3_ref3, t <= 13 s | pink | 13.3 -> 100 % |
+| 2026-12-14 lect1_essai2 / essai3, whole run | pink | 28 -> 74 % / 30 -> 80 % |
+| 2026-12-17 lect1_ref1, t <= 4.2 s | white | 100 -> 100 %, 0 frames differ |
+| 2026-12-14 lect1_voiture2_essai2, t <= 19.5 s | white | 100 -> 100 %, 0 frames differ |
+
+0 frames also differ on the other white lab runs of 2026-12-14, the runs of 2026-12-09, essai23 and the lecturer's
+videos 4-8. In the home runs of 2026-12-10 and 2026-12-11 (warm light, the white sheet has chroma 20-30) 403 of
+13,060 frames differ (3 %), and in the 6 home runs checked frame by frame (essai8, 11, 12, 15, 16, 17) no found frame became lost. The frames
+looked at are mostly better (dashes in bluish light are kept).
+
+**Time** (1280x720, Mac, median per frame): pink 5.2-5.6 -> 7.5-8.3 ms, white 6.2-6.6 -> 6.5-7.2 ms.
+
+**Remaining failures:**
+- pink, on the road: the line is on the dashes in the contact sheets, no solid edge or floor joint is followed. When
+  the nearest dash is left out of the chain, the near end of the line is extended from the far dashes and is up to
+  ~25 px (of 424, by eye) beside that dash (lect2 f110, lect3 f150, f162, f174). Cause: that dash is taller than
+  `dash_max_height` (45 px); the same rule applies on white sheets, not changed here;
+- pink, car already off the sheet: one frame seen where the chain mixes dashes of two roads (lect2 f225);
+- home runs: after more than 90 lost frames on the brown wooden floor, a floor joint can be chained (essai8
+  f204-239). essai12 f353-359: a blurred road edge is followed;
+- blue sheet: only tested on a synthetic image, there is no video of one yet. A kerb with the same hue as the sheet
+  is not rejected.
+
+Tests: `tests/pilot/test_sheet_colour.py` (pink, blue and white sheets, kerb rejected on each, shadow, car half off
+the sheet, coloured floor, reset, config validation).
 
 ## Known failures (frame numbers)
 

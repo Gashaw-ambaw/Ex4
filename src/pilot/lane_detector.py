@@ -8,8 +8,9 @@ Classical OpenCV, no machine learning (KISS):
    track) with a kernel wider than a line: this keeps thin lines and small dashes and removes
    large dark/bright areas such as the floor next to the track (contrast not colour).
 3. Connected components: dashes are small compact blobs; the solid borders are long, thin
-   components and are rejected by size. A dash lies on grey track: blobs that are coloured or
-   have coloured neighbours (red/white or yellow kerbs in bends) are rejected too.
+   components and are rejected by size. A dash lies on plain track: blobs that are coloured or
+   have coloured neighbours (red/white or yellow kerbs in bends) are rejected too. "Coloured"
+   means strongly coloured AND not the colour of the sheet itself (pink or blue sheet).
 4. Chain the dashes: start from the dash nearest to the previous line (or to the car on the
    first frame) and repeatedly jump to the next dash ahead, with limited turning. The distances
    and angles are measured ON THE FLOOR (cm, camera model of ``ground.py``), where the dashes are
@@ -73,6 +74,14 @@ class LaneDetectorConfig:
     colour_chroma: int = 60  # a pixel is "coloured" if max(B,G,R) - min(B,G,R) >= this (0 = colour test off).
     #                          The track and its dashes are grey/white/black (chroma < ~30 on the real videos);
     #                          kerbs are strongly coloured (red part of a red/white kerb: chroma > 100).
+    sheet_colour: bool = True  # a pixel with the colour of the track sheet itself (pink or blue sheet) is not "coloured".
+    #                            The sheet colour is measured in every frame, see _sheet_colours. False = a pink sheet
+    #                            (chroma 70-90) is one big kerb and every dash on it is rejected (2026-12-17 lab runs)
+    sheet_min_chroma: float = 25.0  # a sheet with less colour than this is plain grey/white: nothing to allow for
+    sheet_max_gain: float = 1.5  # sheet-coloured = any shade from grey up to this x the sheet colour (shadow, glare, blur)
+    sheet_learn_rate: float = 0.1  # the remembered sheet colour moves this much per frame, only when the line is found
+    sheet_memory_frames: int = 90  # line lost for at most this many frames (~3 s): trust the remembered sheet colour
+    #                                only, so a brown floor does not become "the sheet" when the car has left it
     colour_margin: int = 6  # px; ring around a blob used for the colour test (wider than track_margin: the red
     #                         blocks of a kerb sit at the ends of the white blocks, often at the box corners)
     max_colour_ring: float = 0.05  # a blob whose box + ring is more than this fraction coloured is a kerb block
@@ -188,6 +197,10 @@ class LaneDetectorConfig:
                              "max_gap_darkness in [0, 1]")
         if min(self.dash_max_length_cm, self.dash_max_width_cm, self.ground_max_start_cm) < 0:
             raise ValueError("dash_max_length_cm, dash_max_width_cm and ground_max_start_cm must be >= 0")
+        if self.sheet_min_chroma <= 0 or self.sheet_max_gain < 1 or not 0 < self.sheet_learn_rate <= 1 or (
+                self.sheet_memory_frames < 0):
+            raise ValueError("need sheet_min_chroma > 0, sheet_max_gain >= 1, 0 < sheet_learn_rate <= 1 "
+                             "and sheet_memory_frames >= 0")
         if self.edge_detection and (self.min_dark_ratio <= 0 or not 0 < self.edge_dark_ratio < 1
                                     or self.edge_min_length_cm <= 0 or not 0 < self.edge_max_core <= 1
                                     or not 0 <= self.edge_min_background <= 2 or not 0 <= self.edge_pixel_background <= 2 or not 0 <= self.edge_min_ring <= 1
@@ -267,6 +280,9 @@ class LaneDetector:
         self._edge_labels: np.ndarray | None = None  # loose-mask labels of the last frame (edge_detection)
         self._edge_ids: np.ndarray | None = None  # bool per label: that component is a solid line
         self._edges: tuple = ()  # (image polylines, floor polylines) of the last frame, original image scale
+        self._sheet_now: np.ndarray | None = None  # sheet colour (B-G, R-G) seen in front of the car in this frame
+        self._sheet_memory: np.ndarray | None = None  # sheet colour around the dashes, averaged over the found frames
+        self._track: np.ndarray | None = None  # track mask of the last frame
         self._scale = 1.0  # working width / original width of the last frame
         self.last_mask: np.ndarray | None = None  # line mask of the last frame (debug only)
         self.debug: list | None = None  # set to [] to collect (x, y, reason) for every blob (debug only)
@@ -280,6 +296,8 @@ class LaneDetector:
         self._jump_frames = 0
         self._auto_polarity = None
         self._other_votes = 0
+        self._sheet_now = None
+        self._sheet_memory = None
         self.last_mask = None
 
     # ------------------------------------------------------------------ main entry point
@@ -307,6 +325,7 @@ class LaneDetector:
             return self._lost(polarity)
         path = self._smooth(path)
         self._prev = path
+        self._remember_sheet(chain, small[y0:y1])
         self._lost_frames = 0
 
         inv = 1.0 / scale
@@ -326,8 +345,8 @@ class LaneDetector:
         self._edge_labels = self._edge_ids = None
         if cfg.edge_detection:
             self._find_edges(y0)
-        track = self._track_mask(roi, polarity, mask)
-        colour = self._colour_mask(small[y0:y1]) if small.ndim == 3 else None
+        track = self._track = self._track_mask(roi, polarity, mask)
+        colour = self._colour_mask(small[y0:y1], track) if small.ndim == 3 else None
         blobs = self._dash_blobs(mask, y0, track, colour, response)
         if cfg.ground_chaining:
             blobs = self._on_ground(blobs, gray.shape[1], h)
@@ -422,13 +441,79 @@ class LaneDetector:
         _, track = cv2.threshold(roi, 0, 1, mode + cv2.THRESH_OTSU)
         return track
 
-    def _colour_mask(self, band: np.ndarray) -> np.ndarray | None:
-        """1 where the pixel is strongly coloured (e.g. the red part of a kerb); None if the test is off."""
-        if self.config.colour_chroma <= 0:
+    def _colour_mask(self, band: np.ndarray, track: np.ndarray | None = None) -> np.ndarray | None:
+        """1 where the pixel is strongly coloured (e.g. the red part of a kerb) and does not have the colour of
+        the sheet itself; None if the test is off."""
+        cfg = self.config
+        if cfg.colour_chroma <= 0:
             return None
         b, g, r = cv2.split(band)
         chroma = cv2.subtract(cv2.max(cv2.max(b, g), r), cv2.min(cv2.min(b, g), r))
-        return (chroma >= self.config.colour_chroma).astype(np.uint8)
+        mask = (chroma >= cfg.colour_chroma).astype(np.uint8)
+        if not cfg.sheet_colour or track is None:
+            return mask
+        for sheet in self._sheet_colours(band, track):
+            # Remove the part of the colour that is "some shade of the sheet" (grey ... sheet_max_gain x sheet
+            # colour); what is left must still be strongly coloured.
+            ys, xs = np.nonzero(mask)
+            if not len(ys):
+                break
+            pixels = band[ys, xs].astype(np.float32)
+            x, y = pixels[:, 0] - pixels[:, 1], pixels[:, 2] - pixels[:, 1]  # B-G, R-G: zero for any grey
+            sx, sy = float(sheet[0]), float(sheet[1])
+            shade = np.clip((x * sx + y * sy) / (sx * sx + sy * sy), 0.0, cfg.sheet_max_gain)
+            x, y = x - shade * sx, y - shade * sy
+            left = np.maximum(np.maximum(np.abs(x), np.abs(y)), np.abs(x - y))  # same measure as chroma
+            mask[ys, xs] = left >= cfg.colour_chroma
+        return mask
+
+    def _sheet_colours(self, band: np.ndarray, track: np.ndarray) -> list[np.ndarray]:
+        """Colours (B-G, R-G) the sheet may have in this frame, grey ones left out (nothing to allow for).
+
+        Now = the median of the track pixels in the lowest part of the region, just in front of the car.
+        Memory = the colour around the dashes of the line found in the last frames (_remember_sheet). It is used
+        alone as long as it is recent: with the car half off the sheet the floor fills the near part, but the sheet
+        keeps its colour. At the start (no memory) "now" is used; after a long loss both are (the memory may be
+        wrong or too old).
+        """
+        top = int(band.shape[0] * (1.0 - self.config.auto_band))
+        near = band[top::2, ::2][track[top::2, ::2] > 0].astype(np.int16)
+        self._sheet_now = None
+        if len(near) >= 100:  # fewer track pixels (close object, glare): no measure in this frame
+            self._sheet_now = self._typical_colour(near)
+        if self._sheet_memory is None:
+            colours = (self._sheet_now,)
+        elif self._lost_frames <= self.config.sheet_memory_frames:
+            colours = (self._sheet_memory,)
+        else:
+            colours = (self._sheet_memory, self._sheet_now)
+        return [c for c in colours
+                if c is not None and max(abs(c[0]), abs(c[1]), abs(c[0] - c[1])) >= self.config.sheet_min_chroma]
+
+    @staticmethod
+    def _typical_colour(pixels: np.ndarray) -> np.ndarray:
+        """Median (B-G, R-G) of BGR pixels given as int16, shape (N, 3)."""
+        return np.median(pixels[:, (0, 2)] - pixels[:, 1:2], axis=0)
+
+    def _remember_sheet(self, chain: list[_Blob], band: np.ndarray) -> None:
+        """The line was found: what lies around its dashes (not line pixels) is the sheet. Learn its colour."""
+        cfg = self.config
+        if cfg.colour_chroma <= 0 or not cfg.sheet_colour or band.ndim != 3 or self._track is None:
+            return
+        reach = 2 * cfg.colour_margin  # px around a dash centre
+        patches = []
+        for dash in chain:
+            x, y = int(dash.x), int(dash.y) - self._roi_top_px
+            area = np.s_[max(0, y - reach) : y + reach + 1, max(0, x - reach) : x + reach + 1]
+            patches.append(band[area][self._track[area] > 0])
+        around = np.concatenate(patches).astype(np.int16)
+        if len(around) < 20:
+            return
+        colour = self._typical_colour(around)
+        if self._sheet_memory is None or self._lost_frames > cfg.sheet_memory_frames:
+            self._sheet_memory = colour  # first time, or a new start after a long loss (maybe another sheet)
+        else:
+            self._sheet_memory = self._sheet_memory + cfg.sheet_learn_rate * (colour - self._sheet_memory)
 
     @staticmethod
     def _ring_fraction(
