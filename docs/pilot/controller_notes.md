@@ -851,6 +851,24 @@ Tests: `tests/pilot/test_essai23.py`. They cover:
 - after corner 2, if the line is lost, the search should keep full left at 0x9B, with no unwinding;
 - film it from above again, starting the phone before the race.
 
+## Wide entry on both sides, 2026-12-17: tried, NOT adopted (pink track)
+
+No driving code changed. Trials are local (`outputs/rose_track/`, see its `notes.md`).
+
+- **Simulator.** Provisional pink track, both directions. Local car model fitted on the two overhead videos: full right
+  13.5 cm, full left 15.6 cm, 13 cm/s straight, 4 cm/s at full lock, camera 2.5 cm ahead of the rear axle (ASSUMED:
+  0, 2, 3 and 4 were compared with the videos, 2 and 3 were closest). The current pilot leaves at the first hairpin both ways, as the real car did.
+- **Why `left_wide_cm` hardly acts.** "First 10 cm straight" is counted from the first SEEN dash, so it is often already
+  false when the bend comes into view. The dashes show the bend too late for a 4 cm shift.
+- **Tried.** (1) Shift on both sides held until a turn-in distance; (2) bend seen earlier on the outer road edge; (3) smoother
+  shift and turn-in. Clockwise the car leaves 3-5 cm further round the hairpin in 4 of 8 runs, but still leaves.
+- **Result (SIMULATED, near-dash detector, seeds 1-2 and start +-1.5 cm).** Current pilot 0/8 past the first hairpin,
+  prototype 0/16, and 4 of those 16 leave at the first bend, which the current pilot passes 8/8.
+- **Geometry (CALCULATED, perfect driver, wheels +-1.7 cm ASSUMED).** Best wheel clearance to the line: right hairpins
+  +0.1 to +0.3 cm at 12.9 cm, -0.4 to -0.6 at 13.5; left hairpins about -1 at 14 and about -3 at 15.6 (the car's body centre is
+  then also outside, by 0.5-0.8 cm). So with the radii measured today the left hairpins cannot be driven on the road.
+- **Worth keeping.** On recorded real videos the outer-edge signal gave the right side at the bends checked (open loop).
+
 ## Limits
 
 - **The detector decides most failures now.** With the true dashes of the mat given to the same
