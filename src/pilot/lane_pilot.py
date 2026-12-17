@@ -101,7 +101,9 @@ REAL_CAR_CONTROL = dict(
 
 # Detector values for the REAL car (2026-12-11): find the solid road edges, never chain them as dashes, prefer
 # dashes that are not beyond an edge (vision_notes.md "Solid road edges").
-REAL_CAR_DETECTOR = dict(edge_detection=True)
+# near_dash_range_cm (2026-12-17): the dash right in front of the car is taller than the pixel limit of a dash; measure
+# it on the floor instead (vision_notes.md "Near dash").
+REAL_CAR_DETECTOR = dict(edge_detection=True, near_dash_range_cm=12.0)
 
 
 def real_car_config(camera: CameraModel) -> LanePilotConfig:
