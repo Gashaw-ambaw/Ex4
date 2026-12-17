@@ -77,6 +77,10 @@ python run.py race --source sim --speed 30 --out outputs/dry
 2. Race: `python run.py race --source car --speed 20`
 3. Stop by hand with Ctrl+C, **once**.
 
+A's real-car settings: `python run.py race --source car --pilot real --speed 30 --throttle-max 0xA0` (optional: `--turn-gas 65`,
+more throttle at full lock). `run.py` refuses `--pilot real` on the car without `--throttle-max 0xA0`, with `--speed` under 26,
+or with `--dead-zone` (they break the profile).
+
 It writes the original video, the overlay video and a CSV (`time, frame, wheel, speed`) to `outputs/races/`.
 Before the first run read [car day](docs/world/car_day.md). `python run.py race --help` lists all the options.
 

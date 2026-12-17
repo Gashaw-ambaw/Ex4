@@ -57,8 +57,12 @@ simulator, 2026-12-13, seed 1. Real car: MEASURED by A from the race videos and 
 | essai23 | first touch 4.00 s, again 6.75-9.20 s | leaves at about 7.5-9.5 s |
 
 Differences: in all three the simulator also touches the line in the first corner, by about 1 cm (MEASURED in the
-simulator). In essai19 and essai21b it reaches the failure about 3 s before the car loses the line (not exactly the
-same event). So the place is similar, the timing is not.
+simulator). The simulator always starts from the same point, but the real car reached its first big turn at different
+times (wheel 30 points or more from straight: essai19 at 5.0 s, essai21b at 6.3 s, essai23 at 3.6 s; MEASURED, race
+CSVs). Compare the failures from that turn, not from the start. Simulator and car differ by 3.3 s in essai19 (S bend 15.9 s
+against 19.2 s, the same bend) and by about 1 s in essai21b once its 2.2 s later first turn is taken out (ESTIMATE).
+essai23 is within 1 s (ESTIMATE). So the place is similar and the timing is close, except in essai19 (not exactly the
+same event). The first touch of 4-5 s in the simulator is the 1 cm touch in the first corner, not the failure.
 
 ## Lap results
 MEASURED in the simulator, K6, stock car, default pilot:
