@@ -197,6 +197,19 @@ class ControllerConfig:
     # left_wide_cm: the car arrives on the outer half of the road and has room for its wide left circle. 0 = off.
     # Uses the same bend measure and rate limit as corner cutting (corner_cut_full_radius_cm, _window_cm, _rate).
     left_wide_cm: float = 0.0
+    # Switch throttle cut (2026-12-14, lab run essai2 on lecturer track #1, overhead video): at full lock the front
+    # wheels scrub and the car crawls (2-11 cm/s), but while the wheel swings from one full lock to the other it passes
+    # straight, the car speeds up (15-20 cm/s), enters the next bend fast and understeers off the road. When the wheel
+    # was near full lock on one side recently and the line now asks for the OTHER side, cut the throttle until the
+    # wheel has reached the new side (or a timeout), then resume the normal speed logic AT ONCE at the turn floor.
+    # Symmetric (both directions). OFF by default.
+    switch_cut: bool = False
+    switch_cut_from: float = 30.0  # |wheel - 50| that counts as "near full lock" (smoothed requested wheel)...
+    switch_cut_recent_s: float = 0.5  # ...within this many seconds before the switch request
+    switch_cut_to: float = 20.0  # raw wheel this many points from 50 on the OTHER side = a switch request
+    switch_cut_until: float = 35.0  # the cut ends when the wheel is this many points from 50 on the new side...
+    switch_cut_s_max: float = 1.0  # ...or after this many seconds, whichever comes first
+    switch_cut_speed: float = 0.0  # % commanded during the cut (0 = no throttle)
 
     reacquire_s: float = 0.05  # after a loss a new line must stay at the same place this long (2-3 frames)...
     reacquire_against_s: float = 0.4  # ...or this long if it asks to turn the other way than the search
@@ -264,6 +277,10 @@ class ControllerConfig:
             raise ValueError("need corner_cut_cm >= 0 and corner_cut_full_radius_cm, _window_cm, _rate > 0")
         if not 0 <= self.s_anticipation <= 2 or self.s_no_boost_k < 0:
             raise ValueError("need 0 <= s_anticipation <= 2 and s_no_boost_k >= 0")
+        if not (0 < self.switch_cut_from <= 50 and 0 < self.switch_cut_to <= 50 and 0 < self.switch_cut_until <= 50
+                and self.switch_cut_recent_s > 0 and self.switch_cut_s_max > 0 and 0 <= self.switch_cut_speed <= 100):
+            raise ValueError("need 0 < switch_cut_from/_to/_until <= 50, switch_cut_recent_s > 0, switch_cut_s_max > 0 "
+                             "and 0 <= switch_cut_speed <= 100")
         if self.racing_window_cm <= 0 or not 0 < self.tight_slow_from < 1:
             raise ValueError("need racing_window_cm > 0 and 0 < tight_slow_from < 1")
 
@@ -289,6 +306,7 @@ class ControlDebug:
     edge_follow: bool = False  # line lost, steering along an edge (edge_follow_offset_cm)
     boost: float = 0.0  # turn throttle boost share, 0 (none) .. 1 (full turn_boost_speed); only with turn_boost_speed
     far_k: float = 0.0  # bend of the path beyond the target, 1/cm (+ = right); only with racing / radii (S-bend options)
+    switch_cut: bool = False  # throttle cut while the wheel swings from one full lock to the other (switch_cut option)
 
 
 def _clip(v: float, lo: float, hi: float) -> float:
@@ -502,6 +520,11 @@ class LaneController:
         self._edges: tuple = ()  # floor edges of the current frame (edge follow while lost)
         self._cut = 0.0  # current corner-cutting shift, cm (+ = right), rate-limited
         self._dt = self.config.nominal_dt  # time since the previous frame (corner cutting rate)
+        self._lock_side = 0  # switch cut: side (-1 left, +1 right) of the last near-full-lock wheel...
+        self._lock_t: float | None = None  # ...and the last time it was there
+        self._cut_side = 0  # switch cut in progress towards this side (0 = none)
+        self._cut_t0 = 0.0  # start of the switch cut in progress
+        self._cut_from_speed = 0.0  # speed just before it (restored if the line is lost during the cut)
 
     def set_max_speed(self, percent: float) -> None:
         """Change the speed cap at runtime (web app, D5). Clamped to 0..100."""
@@ -539,6 +562,9 @@ class LaneController:
                 self.debug = replace(self.debug, edge_cm=self._edge_cm, edge_push=self._edge_push)
         else:
             self._seen_since = None
+            if self._cut_side != 0:  # line lost during a switch cut: the search starts from the speed before it
+                self._speed = max(self._speed, self._cut_from_speed)
+            self._cut_side, self._lock_t = 0, None  # line lost: no switch cut (the search sets the speed)
             self._edge_push = self._towards(self._edge_push, 0.0, cfg.edge_push_rate * dt)
             self._lost(timestamp, dt)
         return self._command()
@@ -689,10 +715,38 @@ class LaneController:
             # quickly and above the speed cap on purpose; the cap still holds on straights and on the approach.
             target_speed += boost * (cfg.turn_boost_speed - target_speed)
             accel = max(accel, cfg.turn_boost_accel)
-        self._ramp_speed(target_speed, dt, accel)
+        cut = self._switch_cut(raw, t, seen_for) if cfg.switch_cut and not restarting else None
+        if cut:
+            self._speed = cfg.switch_cut_speed  # no throttle while the wheel swings across
+        else:
+            if cut is False:  # the cut just ended: back at once to the turn floor, not a slow ramp from 0 (stall)
+                self._speed = max(self._speed, min(floor, target_speed))
+            self._ramp_speed(target_speed, dt, accel)
         self.debug = ControlDebug(FOLLOW, e, heading, bend, raw, (int(round(target[0])), int(round(target[1]))),
                                   ahead=ahead, visible_cm=visible, path_curvature=path_k, racing_cm=racing,
-                                  tight=tight, corner_cm=self._corner_cm, boost=boost, far_k=self._far_k)
+                                  tight=tight, corner_cm=self._corner_cm, boost=boost, far_k=self._far_k,
+                                  switch_cut=bool(cut))
+
+    def _switch_cut(self, raw: float, t: float, seen_for: float) -> bool | None:
+        """Switch throttle cut state for this frame: True = cutting, False = the cut ended on this frame,
+        None = no cut. Symmetric: the same rule from full right to left and from full left to right."""
+        cfg = self.config
+        w = self._wheel - 50.0
+        if self._cut_side != 0:
+            if (w * self._cut_side >= cfg.switch_cut_until or t - self._cut_t0 >= cfg.switch_cut_s_max - 1e-9
+                    or (raw - 50.0) * self._cut_side <= -cfg.switch_cut_to):  # new side reached, timeout, or the
+                self._cut_side, self._lock_t = 0, None  # line asks for the old side again. A new cut needs a new lock
+                return False
+            return True
+        # Only a full lock seen on an EARLIER frame, with the line seen for search_reset_s (the memory is cleared while
+        # the line is lost): the full-lock search wheel still unwinding after a SEARCH does not trigger a cut.
+        if (self._lock_t is not None and t - self._lock_t <= cfg.switch_cut_recent_s + 1e-9
+                and (raw - 50.0) * -self._lock_side >= cfg.switch_cut_to):
+            self._cut_side, self._cut_t0, self._cut_from_speed = -self._lock_side, t, self._speed
+            return True
+        if abs(w) >= cfg.switch_cut_from and seen_for >= cfg.search_reset_s:  # a lock while really following (not
+            self._lock_side, self._lock_t = (1 if w > 0 else -1), t  # the search wheel still unwinding)
+        return None
 
     def turn_boost(self, wheel: float) -> float:
         """Share of the turn throttle boost (0..1) for this requested wheel %: 0 below turn_boost_from points from 50,

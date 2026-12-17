@@ -80,6 +80,20 @@ REAL_CAR_CONTROL = dict(
     # Race 23 (2026-12-12, controller_notes.md "essai23 analysis"): left the road at the start of the S.
     search_boost=True,  # line lost at full lock: same turn throttle as when following (only with --turn-gas). At the
     #                     search throttle (0x93) the car scrubbed on a ~17 cm circle and could not turn back to the line
+    # Switch throttle cut (2026-12-14, lab run essai2 on lecturer track #1, real speed measured from an overhead video):
+    # the commanded speed was 30 % all race, but the car crawled at full lock (left bends 2+3: 2-4 cm/s, right hairpin
+    # 4: 6-11 cm/s) and sped up to 15-20 cm/s while the wheel swung from full right to full left (CSV wheel 99 -> 66 ->
+    # 4 at 18.9-19.8 s), so it entered left bend 5 fast, understeered and left the road. No throttle from such a
+    # switch request until the wheel is 35 points on the new side (max 1 s), then straight back to the turn floor.
+    # OFF since 2026-12-17: in lab run cut1 it fired at the entry of the S (left to right, 1 s stop) and not before left
+    # bend 5, because the wheel took longer than switch_cut_recent_s to swing back. Bend 5 was still missed.
+    switch_cut=False,
+    switch_cut_from=30.0,
+    switch_cut_recent_s=0.5,
+    switch_cut_to=20.0,
+    switch_cut_until=35.0,
+    switch_cut_s_max=1.0,
+    switch_cut_speed=0.0,
     edge_follow_range_cm=13.0,  # edge follow only along an edge within one road width of the car (was 30): in race 23
     #                             the only edge seen was 20-30 cm away, across the off-road pocket of the S, and following
     #                             it unwound the full-lock search for 0.9 s, straight off the road
