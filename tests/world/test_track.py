@@ -114,3 +114,23 @@ def test_a_track_folder_without_track_json_gives_a_clear_error(tmp_path):
     (make_tiny_track(tmp_path) / "track.json").unlink()
     with pytest.raises(FileNotFoundError, match="track.json"):
         Track(P, "tiny", assets_root=tmp_path)
+
+
+def test_pinktrack2_is_built_and_is_a_closed_lap():
+    # The pink sheet, 100 x 70 cm (A), road 12 cm between the solid lines (hand measured): built from its photo by build_track.
+    t = Track(P, "pinktrack2")
+    assert 95 < t.width_cm < 105 and 65 < t.height_cm < 75
+    assert t.on_road(*t.start_pose[:2]) and t.in_start_zone(*t.start_pose[:2])
+    assert len(t.checkpoints) == 12 and all(t.on_road(x, y) for x, y in t.checkpoints)
+    first, last = t.checkpoints[0], t.checkpoints[-1]
+    assert math.dist(first, last) < 40  # the last point is next to the first: the loop is closed
+    assert 0.3 < float(t.road.mean()) < 0.7  # the road is about half of the sheet (MEASURED 0.54): the margin and the islands are off road
+
+
+def test_pinktrack2_bw_is_the_black_and_white_photo_of_the_same_track():
+    # Same track as pinktrack2, from the photo on white paper (sheet 70 x 100 cm, upright): the road is found without cleaning the photo.
+    t = Track(P, "pinktrack2_bw")
+    assert 65 < t.width_cm < 75 and 95 < t.height_cm < 105
+    assert t.on_road(*t.start_pose[:2]) and t.in_start_zone(*t.start_pose[:2])
+    assert len(t.checkpoints) == 12 and all(t.on_road(x, y) for x, y in t.checkpoints)
+    assert math.dist(t.checkpoints[0], t.checkpoints[-1]) < 40

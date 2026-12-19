@@ -1,0 +1,16 @@
+{
+ "start_pose": [
+  49.0,
+  6.3,
+  -3.132
+ ],
+ "start_strip_cm": [
+  42.5,
+  55.5,
+  -0.3,
+  13.1
+ ],
+ "cm_per_photo_px": 0.0625,
+ "road_width_cm": 11.4,
+ "note": "sizes are ESTIMATE: sheet 100 cm wide (A measured 100 x 70); road 12 cm between the solid lines, measured by hand (A)"
+}

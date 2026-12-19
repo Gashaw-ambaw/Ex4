@@ -174,6 +174,28 @@ a run ends after 0.75 s off the road. Medians. The old code ran with the same se
   that: the settings and track sizes of A's run are not known to B.
 - Limit: track sizes are ESTIMATE, and the simulator is not yet shown to match the car.
 
+**2026-12-17, new tracks and a curvature sweep, measured car in the simulator (MEASURED, B).** Pilot code as in d287292 (A's
+real-car profile, wide entry before left bends). Settings: `--car real --pilot real --speed 30 --throttle-max 0xA0`, seed 1,
+up to 90 s. Track sizes are ESTIMATE.
+- `road1`, speeds 20, 23, 26, 28, 30, 35, 40 %: no lap at any speed (9 of 12 checkpoints at best). First time off road: 29.6 s at
+  20 %, 21.3 s at 28-30 %, 7.7-16.2 s at 40 %. It leaves at the last bottom-left bend, wheel at full left lock, line detected right.
+  With the simulated left radius changed: 14.0 cm still leaves (22.4 s), 12.9 cm gives a clean lap (30.1 s, 0 departures).
+- `pinktrack2` (pink mat): 2 of 12 checkpoints, leaves after about 5 s; the pilot does not see the line (0 % in `locate_failure`).
+- `pinktrack2_bw` (white mat): 4 of 12, leaves after 10.4 s at the wide top-left corner (`locate_failure`: controller, line seen 100 %).
+  Sweep: the curvature of the simulated car (both sides) times k:
+
+| k | Left / right radius, cm | Checkpoints | First time off road, s |
+|---|---|---|---|
+| 1.0 (measured car) | 15.6 / 12.9 | 4 of 12 | 10.4 |
+| 1.2 | 13.0 / 10.8 | 4 of 12 | 12.8 |
+| 1.4 | 11.1 / 9.2 | 5 of 12 | 18.6 |
+| 1.6 | 9.8 / 8.1 | 4 of 12 | 17.8 |
+| 2.0 | 7.8 / 6.5 | 2 of 12 | 5.8 |
+| 2.5 | 6.2 / 5.2 | 2 of 12 | 4.8 |
+
+- No lap at any radius on `pinktrack2_bw`: a tighter car is not enough there; the pilot turns late or too little at the wide corner.
+- Limit: one seed; the simulator does not model the radius by throttle, the video delay or the processing delay of the real car.
+
 ## Real-car races
 - **Car:** Telecar FPV 6401. RTSP 1280x720 at 26.3 fps (stream alone) and 25.3 fps (race loop), MEASURED. UDP control.
 - **Track:** our hand-drawn peanut on a glossy white sheet, 100x70 cm, black solid edges, black centre dashes, road

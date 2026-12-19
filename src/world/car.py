@@ -3,6 +3,7 @@ Packet, addresses and byte values come from the lecturer's beginner_car_control.
 
 from __future__ import annotations
 
+import os
 import socket
 import threading
 import time
@@ -28,7 +29,9 @@ PROBE_THROTTLE_MAX = 0xC0  # MEASURED by A on car day 2026-12-09: the top value 
 # Car camera pitch for the pilot's floor model (negative = looking slightly up, see ground.py): MEASURED by A on car day 2026-12-09
 # from the horizon in the race video (row 382 of 720). Indirect: it depends on the field of view, which is not measured yet.
 CAR_CAMERA_PITCH_DEG = -2.3
-FPS_FALLBACK = 25.0  # ESTIMATE: frame rate used when the stream does not report one (set after car day)
+CAR_STREAM_FPS = 25.8  # MEASURED 2026-12-19: rows per second in 3 race CSVs (25.73, 25.76 and 26.17; median gap 37 ms).
+# The RTSP stream itself reports 30, so the race videos of the real car use this number to play at the real speed.
+FPS_FALLBACK = 25.0  # ESTIMATE: frame rate used when a video file or the stream reports none (the car videos use CAR_STREAM_FPS)
 FRAME_TIMEOUT_S = 1.0  # ESTIMATE, A's suggestion after essai7: the WiFi stream jumped and 0.3 s stopped a good run (largest gap in essai5/6 was 81 ms)
 FIRST_FRAME_TIMEOUT_S = 5.0  # ESTIMATE, RTSP start takes time; before the first frame the car has no command yet
 STOP_REPEATS = 10  # lecturer's stop_and_center: STOP 10 times, 0.05 s apart (UDP can drop packets)
@@ -160,6 +163,24 @@ class CarCommandSink(CommandSink):
             self.closed = self.sock.fileno() == -1
 
 
+OPTIONS_ENV = "OPENCV_FFMPEG_CAPTURE_OPTIONS"  # FFmpeg options of OpenCV's FFMPEG backend, "key;value|key;value".
+# MEASURED 2026-12-19 (this OpenCV 5.1.0 build, Windows, a local file with `format_whitelist`): the variable is read only when it is
+# already in the environment as the program starts. Setting it from Python, before or after `import cv2`, is ignored (5 ways tried).
+# So it is set in the shell before `python run.py`, and run.py only prints what is in effect (see `ffmpeg_options_note`).
+
+
+def ffmpeg_options_note(environ=os.environ) -> str:
+    """One line for the start of a car race: the FFmpeg options in effect, and a warning if they may have dropped TCP."""
+    options = environ.get(OPTIONS_ENV, "")
+    if not options:
+        return "ffmpeg options: none (OpenCV default)"
+    note = f"ffmpeg options: {options}"
+    if "rtsp_transport" not in options:
+        # ESTIMATE (OpenCV source as remembered, not checked on this build): OpenCV uses TCP only while the variable is not set.
+        note += "  WARNING: no rtsp_transport in it, so the stream may no longer use TCP; add rtsp_transport;tcp"
+    return note
+
+
 CLOSE_JOIN_S = 1.0  # close() waits this long for the reader thread (ESTIMATE: far above one frame at 25 fps)
 
 
@@ -177,8 +198,12 @@ class CarFrameSource(FrameSource):
             capture = cv2.VideoCapture(url)
             if not capture.isOpened():
                 raise ConnectionError(f"cannot open the car video {url} (is the laptop on the car WiFi?)")
-            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # lecturer: keep at most one frame in OpenCV's buffer
+            # Lecturer's line. MEASURED 2026-12-19 on a video file: the FFMPEG backend answers False, so it does nothing;
+            # the reader thread below already keeps only the newest frame.
+            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self.capture = capture
+        # Which OpenCV backend opened the stream (FFMPEG is expected); run.py prints it on car day.
+        self.backend = capture.getBackendName() if hasattr(capture, "getBackendName") else "unknown"
         # Read once, before the reader thread starts: an OpenCV capture is not safe to use from two threads.
         self.fps = stream_fps(capture)  # frame rate for the race videos (fallback 25)
         if pace_fps is True:  # a video file: play it at the rate the file reports
