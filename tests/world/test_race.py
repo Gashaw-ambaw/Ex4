@@ -1,5 +1,8 @@
 """Tests for the race loop and recorder (R33/R34, FR-11/FR-12): original + overlay video, close order of the contract."""
 
+import threading
+import time
+
 import cv2
 import numpy as np
 import pytest
@@ -141,3 +144,110 @@ def test_a_failing_sink_close_does_not_skip_the_other_closes(tmp_path):
         run_race(ListSource(frames(2), log), FixedPilot(), [BrokenCloseSink("car", log), LogSink("csv", log)], rec)
     assert log == ["car", "csv", "source"]  # the CSV and the source were still closed
     assert count_frames(rec.original_path) == 2  # and the video is readable
+
+
+# --- Background writing: one thread and one queue for each video file (plan of 2026-12-19) ---
+
+
+def fake_writers(monkeypatch, delay=0.0, fail_original_at=None):
+    """Replace cv2.VideoWriter by a fake that counts frames, can be slow, and can fail. Returns {"original": w, "overlay": w}."""
+    made = {}
+
+    class FakeWriter:
+        def __init__(self, path, fourcc, fps, size):
+            self.name = "original" if "_original" in str(path) else "overlay"
+            self.frames, self.released = 0, False
+            made[self.name] = self
+
+        def write(self, image):
+            if delay:
+                time.sleep(delay)
+            if self.name == "original" and self.frames == fail_original_at:
+                raise OSError("disk full")
+            self.frames += 1
+
+        def release(self):
+            self.released = True
+
+    monkeypatch.setattr(cv2, "VideoWriter", FakeWriter)
+    return made
+
+
+def line_output(found=True):
+    return PilotOutput(Command(60, 30), path=[(10, 90), (80, 10)] if found else [], line_found=found)
+
+
+def test_a_failing_writer_does_not_block_the_loop_and_close_raises_after_both_files_are_closed(tmp_path, monkeypatch):
+    made = fake_writers(monkeypatch, fail_original_at=2)
+    rec = RaceRecorder(tmp_path, "w1", fps=20, queue_size=2)  # tiny queue: a loop that waited for the dead writer would hang here
+    with pytest.raises(OSError, match="disk full"):
+        run_race(ListSource(frames(20), []), FixedPilot(), [], rec)
+    assert made["original"].frames == 2 and made["original"].released  # the file that failed is still closed
+    assert made["overlay"].frames == 20 and made["overlay"].released  # the other video got every frame
+
+
+def test_a_full_queue_makes_the_loop_wait_and_no_frame_is_lost(tmp_path, monkeypatch):
+    made = fake_writers(monkeypatch, delay=0.01)
+    rec = RaceRecorder(tmp_path, "w2", fps=20, queue_size=1)
+    run_race(ListSource(frames(12), []), FixedPilot(), [], rec)
+    assert made["original"].frames == 12 and made["overlay"].frames == 12  # D4: one video frame for each CSV row
+    stats = rec.stats()
+    assert stats["wait_total_s"] > 0.02 and 0 < stats["wait_max_s"] <= stats["wait_total_s"]
+    assert stats["peak_original"] == 1 and stats["peak_overlay"] == 1
+
+
+def test_stats_count_processed_skipped_and_written_frames(tmp_path):
+    rec = RaceRecorder(tmp_path, "s1", fps=20)
+    f = [Frame(gray_image(0), 0, 0.0), Frame(gray_image(1), 3, 0.15, skipped_timestamps=(0.05, 0.10)), Frame(gray_image(2), 4, 0.2)]
+    run_race(ListSource(f, []), FixedPilot(), [], rec)
+    stats = rec.stats()
+    assert (stats["processed"], stats["skipped"], stats["written"]) == (3, 2, 5)
+    assert stats["wait_total_s"] == 0  # nothing waited: the queue never filled
+    line = rec.summary_line()
+    assert "processed 3" in line and "skipped 2" in line and "written 5" in line
+
+
+def test_loop_gaps_and_effective_rate_come_from_the_write_times(tmp_path):
+    times = iter([10.0, 10.1, 10.2])  # a fake clock: one value for each write()
+    rec = RaceRecorder(tmp_path, "s2", fps=20, clock=lambda: next(times))
+    f = [Frame(gray_image(0), 0, 0.0), Frame(gray_image(1), 3, 0.15, skipped_timestamps=(0.05, 0.10)), Frame(gray_image(2), 4, 0.2)]
+    for frame in f:
+        rec.write(frame, line_output())
+    rec.close()
+    stats = rec.stats()
+    assert stats["loop_median_s"] == pytest.approx(0.1) and stats["loop_max_s"] == pytest.approx(0.1)
+    # 5 video frames, the first one came before the first write time: 4 frames in 0.2 s
+    assert stats["effective_fps"] == pytest.approx(20.0)
+
+
+def test_stats_and_summary_are_safe_with_no_frame_and_with_one_frame(tmp_path):
+    empty = RaceRecorder(tmp_path, "s3", fps=20)
+    empty.close()
+    assert empty.stats()["processed"] == 0 and "no frame" in empty.summary_line()
+    one = RaceRecorder(tmp_path, "s4", fps=20)
+    one.write(frames(1)[0], line_output())
+    one.close()
+    assert one.stats()["effective_fps"] == 0  # one write time: no division by zero
+    assert "processed 1" in one.summary_line()
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_the_overlay_never_changes_the_camera_image(tmp_path, found):
+    # The original video gets the very same array that the overlay was drawn from: it must stay untouched.
+    image = gray_image(1)
+    before = image.copy()
+    rec = RaceRecorder(tmp_path, "c1", fps=20)
+    rec.write(Frame(image, 0, 0.0), line_output(found))
+    rec.close()
+    assert np.array_equal(image, before)
+
+
+def test_close_twice_and_write_after_close_are_safe_and_the_threads_end(tmp_path):
+    RaceRecorder(tmp_path, "t0", fps=20).close()  # never got a frame: nothing to close
+    rec = RaceRecorder(tmp_path, "t1", fps=20)
+    rec.write(frames(1)[0], line_output())
+    rec.close()
+    rec.close()
+    rec.write(frames(1)[0], line_output())  # ignored on purpose, like the CSV sink: logging must not stop a race
+    assert count_frames(rec.original_path) == 1 and count_frames(rec.overlay_path) == 1
+    assert not [t for t in threading.enumerate() if t.name.startswith("race-writer")]

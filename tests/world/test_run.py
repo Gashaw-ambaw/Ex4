@@ -586,3 +586,38 @@ def test_real_pilot_on_the_car_accepts_the_measured_settings():
 
 def test_the_default_pilot_on_the_car_is_not_checked():
     run.parse_args(["race", "--source", "car", "--speed", "10", "--dead-zone", "5"])
+
+
+class FakeStream:
+    """Stands in for the car camera: reports 30 fps, like the real RTSP stream does, and gives no frames."""
+
+    fps = 30.0
+    stop_reason = None
+    backend = "FFMPEG"
+
+    def latest(self):
+        return None
+
+    def close(self):
+        pass
+
+
+def test_race_on_the_real_stream_records_at_the_measured_camera_rate(tmp_path, monkeypatch, capsys):
+    # The stream says 30 but the camera sends about 26 (MEASURED 2026-12-19): the videos must play at the real speed.
+    from src.world import car
+
+    monkeypatch.setattr(car, "CarFrameSource", lambda url, timeout_s: FakeStream())
+    seen = spy_race(monkeypatch)
+    run.main(["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
+    assert seen["recorder"].fps == car.CAR_STREAM_FPS == 25.8
+    assert "fps=25.8" in capsys.readouterr().out
+
+
+def test_race_prints_the_backend_and_the_ffmpeg_options_in_effect(tmp_path, monkeypatch, capsys):
+    from src.world import car
+
+    monkeypatch.setattr(car, "CarFrameSource", lambda url, timeout_s: FakeStream())
+    spy_race(monkeypatch)
+    monkeypatch.setenv(car.OPTIONS_ENV, "rtsp_transport;tcp|fflags;nobuffer")
+    run.main(["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
+    assert "stream backend: FFMPEG; ffmpeg options: rtsp_transport;tcp|fflags;nobuffer" in capsys.readouterr().out

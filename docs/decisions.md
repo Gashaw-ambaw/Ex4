@@ -104,3 +104,7 @@ Why: no ruler measurement of the lecturer's tracks exists yet. road1 and track1 
 
 ---
 The earlier, longer version (with the proposals that were not agreed) is in git history: commit `30ee9a6`.
+
+## D43 — The race videos are written in the background, at the measured camera rate
+`RaceRecorder` writes each video in its own thread, with a queue of 16 frames, and never drops a frame (D4). The car videos use `CAR_STREAM_FPS` = 25.8 (MEASURED: 3 race CSVs of 2026-12-19, 25.7 to 26.2 rows per second); a `--video` file keeps its own rate. At the end of a race `run.py` prints one line: frames processed, skipped and written, loop rate, camera rate, queue peaks, time the loop waited for a full queue.
+Why: writing both files took about as long as one camera frame (MEASURED by B on the laptop: about 19 ms each, 38.5 ms between frames), so the loop fell behind and then wrote more repeated frames. The stream reports 30 but the camera sends about 26, so the videos played about 15 % too fast. Two threads need 14-16 ms per frame against 21 ms one after the other (MEASURED by B, noisy 1280x720 frames), so the gain is about 30 %, not half; the summary line shows on car day whether it is enough.

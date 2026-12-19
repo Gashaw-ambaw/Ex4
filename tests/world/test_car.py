@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from src.common import STOP, Command, Frame
+from src.world import car
 from src.world.car import (
     CAR_CAMERA_PITCH_DEG,
     PROBE_THROTTLE_MAX,
@@ -511,3 +512,26 @@ def test_no_false_warning_after_a_fully_sent_burst_that_was_interrupted(receiver
             sink.close()
     sink.close()
     assert "STOP NOT SENT" not in capsys.readouterr().out
+
+
+# --- FFmpeg options: only reported, never set from Python (this OpenCV build ignores that, see OPTIONS_ENV in car.py) ---
+
+
+def test_options_note_says_what_is_in_effect_and_warns_without_a_transport():
+    assert "none" in car.ffmpeg_options_note({})
+    good = car.ffmpeg_options_note({car.OPTIONS_ENV: "rtsp_transport;tcp|fflags;nobuffer"})
+    assert "rtsp_transport;tcp|fflags;nobuffer" in good and "WARNING" not in good
+    bad = car.ffmpeg_options_note({car.OPTIONS_ENV: "fflags;nobuffer"})
+    assert "fflags;nobuffer" in bad and "WARNING" in bad  # OpenCV may stop using TCP once the variable is set
+
+
+class NamedCapture(FakeCapture):
+    """A FakeCapture that says which backend it is, like the FFMPEG backend does."""
+
+    def getBackendName(self):
+        return "FFMPEG"
+
+
+def test_car_frame_source_knows_its_backend():
+    assert CarFrameSource(capture=NamedCapture(0), timeout_s=0.2).backend == "FFMPEG"
+    assert CarFrameSource(capture=FakeCapture(0), timeout_s=0.2).backend == "unknown"  # a fake without getBackendName

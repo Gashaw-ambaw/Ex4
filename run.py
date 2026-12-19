@@ -337,9 +337,13 @@ def run_race_cmd(args: argparse.Namespace) -> int:
             source = car.CarFrameSource(url=args.video, pace_fps=True, timeout_s=timeout_s)
         else:
             source = car.CarFrameSource(url=car.RTSP_URL, timeout_s=timeout_s)
-        fps = source.fps  # the rate the stream reports (fallback 25), so the videos play at real speed
+            print(f"stream backend: {source.backend}; {car.ffmpeg_options_note()}")
+        # A video file: its own rate. The real stream reports 30, but the camera really sends about 26 (MEASURED), so the videos
+        # use car.CAR_STREAM_FPS to play at real speed. The summary line at the end shows the rate of the race itself.
+        fps = source.fps if args.video else car.CAR_STREAM_FPS
+        reported = source.fps
         source = TimeLimitedSource(source, CAR_RACE_SECONDS)  # always on the car; --max-frames can only end earlier
-        print(f"fps={fps:g} (from the stream; 25 if it reports none). On car day compare with frames / seconds.")
+        print(f"fps={fps:g} ({'video file: its own rate' if args.video else f'measured camera rate; the stream reports {reported:g}'}). On car day compare with the camera rate in the last line.")
         # A --video dry run must not drive the real car (the laptop may be on the car WiFi): default to the laptop itself.
         default_ip = "127.0.0.1" if args.video else car.CAR_IP
         sinks = [car.CarCommandSink(args.car_ip or default_ip, args.car_port or car.CONTROL_PORT,
@@ -361,6 +365,7 @@ def run_race_cmd(args: argparse.Namespace) -> int:
 
         print(off_road_line(offroad_spans(sim.track, sim.path, fps)))  # a race keeps going off the road, so say when
     print(f"original: {recorder.original_path}\noverlay:  {recorder.overlay_path}\nframes={frames}")
+    print(recorder.summary_line())  # skipped frames, loop rate and disk waits: what the CSV alone cannot show
     return frames
 
 
