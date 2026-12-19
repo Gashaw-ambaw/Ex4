@@ -393,6 +393,57 @@ def test_ctrl_c_in_a_car_race_still_prints_the_summary_without_a_stack_trace(tmp
     assert len(list(tmp_path.glob("*_c_original.mp4"))) == 1
 
 
+class FakeCarSink:
+    """Stands for CarCommandSink: the first close() is cut by a second Ctrl+C before the STOP burst, like the real one can be."""
+    instances: list = []
+
+    def __init__(self, *args, **kwargs):
+        self.close_calls = 0
+        FakeCarSink.instances.append(self)
+
+    def send(self, command, frame):
+        pass
+
+    def close(self):
+        self.close_calls += 1
+        if self.close_calls == 1:
+            raise KeyboardInterrupt
+
+
+def test_ctrl_c_in_a_car_race_closes_the_car_sink_again_so_the_car_gets_stop(tmp_path, monkeypatch, capsys):
+    import src.world.car as car_module
+    import src.world.race as race
+
+    FakeCarSink.instances = []
+    monkeypatch.setattr(car_module, "CarCommandSink", FakeCarSink)
+
+    def cut_race(source, pilot, sinks, recorder, max_frames):
+        sinks[0].close()  # raises KeyboardInterrupt: STOP was not sent yet
+
+    monkeypatch.setattr(race, "run_race", cut_race)
+    video = tmp_path / "v.mp4"
+    write_video(video, 30)
+    run.main(["race", "--source", "car", "--video", str(video), "--name", "c2", "--out", str(tmp_path)])
+    assert FakeCarSink.instances[0].close_calls == 2  # run.py tried again; close() does nothing when STOP already went out
+
+
+def test_ctrl_c_does_not_hide_the_error_that_was_already_on_its_way(tmp_path, monkeypatch, capsys):
+    import src.world.race as race
+
+    def buggy_race(source, pilot, sinks, recorder, max_frames):
+        try:
+            raise ValueError("pilot bug")
+        finally:
+            raise KeyboardInterrupt  # Ctrl+C while the cleanup of the pilot error runs: Python keeps the pilot error as its context
+
+    monkeypatch.setattr(race, "run_race", buggy_race)
+    video = tmp_path / "v.mp4"
+    write_video(video, 30)
+    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--name", "c3", "--out", str(tmp_path)])
+    captured = capsys.readouterr()
+    assert "pilot bug" in captured.err and "race stopped by Ctrl+C" in captured.out
+
+
 # --- choosing the simulator track, car and pilot ---
 
 

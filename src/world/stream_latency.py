@@ -40,7 +40,8 @@ def make_canvas(live_ms: int, camera: np.ndarray | None) -> np.ndarray:
     return canvas
 
 
-def run(source, out_dir: Path, shots: int = 10, every_s: float = 1.0, show=None, clock=time.monotonic) -> Path:
+def run(source, out_dir: Path, shots: int = 10, every_s: float = 1.0, show=None, clock=time.monotonic,
+        first_frame_timeout_s: float = 10.0) -> Path:
     """Draw the counter as fast as the screen allows and save `shots` pictures, `every_s` apart. Returns the csv path.
     `show(canvas)` puts the picture on the screen and returns True to stop (the q key)."""
     out_dir = Path(out_dir)
@@ -56,11 +57,15 @@ def run(source, out_dir: Path, shots: int = 10, every_s: float = 1.0, show=None,
                 return
             newest["image"] = frame.image
 
-    threading.Thread(target=read_loop, daemon=True).start()
+    reader = threading.Thread(target=read_loop, daemon=True)
+    reader.start()
     start, next_shot, rows = clock(), 0.0, []
     try:
         while len(rows) < shots:
             now = clock()
+            # A wrong address gives no frame, ever: stop with a clear message instead of a counter that runs for ever.
+            if newest["image"] is None and (not reader.is_alive() or now - start > first_frame_timeout_s):
+                raise RuntimeError(f"no camera frame (waited {now - start:.1f} s): is the laptop on the car WiFi, is the address right?")
             live_ms = round((now - start) * 1000)
             canvas = make_canvas(live_ms, newest["image"])
             if show is not None and show(canvas):

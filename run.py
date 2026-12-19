@@ -358,11 +358,21 @@ def run_race_cmd(args: argparse.Namespace) -> int:
     # A race does not stop when the car leaves the road: it runs until 60 s are over (or max_frames) or Ctrl+C.
     try:
         frames = run_race(source, pilot, sinks, recorder, max_frames=args.max_frames)
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as interrupt:
         # Ctrl+C is a normal way to end a race by hand: run_race has already sent STOP and closed the files, so print the
         # same summary as after a normal end (no stack trace) and keep the exit clean.
         frames = recorder.stats()["processed"]
         print("race stopped by Ctrl+C")
+        # A second Ctrl+C may have cut a close() short (the car's STOP burst). Close again: a sink that is already closed does nothing.
+        for sink in sinks:
+            try:
+                sink.close()
+            except BaseException as error:
+                print(f"close again failed: {error!r}", file=sys.stderr)
+        # Ctrl+C that arrives while a pilot error is being handled would hide it: show the error that was on its way.
+        context = interrupt.__context__
+        if context is not None and not isinstance(context, KeyboardInterrupt):
+            print(f"error before Ctrl+C: {context!r}", file=sys.stderr)
     reason = getattr(source, "stop_reason", None)  # only the car source has one
     if reason:
         print(f"race ended: {reason} (STOP sent)")

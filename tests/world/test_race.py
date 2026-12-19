@@ -149,15 +149,21 @@ def test_a_failing_sink_close_does_not_skip_the_other_closes(tmp_path):
 # --- Background writing: one thread and one queue for each video file (plan of 2026-12-19) ---
 
 
-def fake_writers(monkeypatch, delay=0.0, fail_original_at=None):
-    """Replace cv2.VideoWriter by a fake that counts frames, can be slow, and can fail. Returns {"original": w, "overlay": w}."""
+def fake_writers(monkeypatch, delay=0.0, fail_original_at=None, original_opens=True):
+    """Replace cv2.VideoWriter by a fake that counts frames, can be slow, and can fail. Returns {"original": w, "overlay": w}.
+    original_opens=False: the original file cannot be opened (locked by a player, or no codec)."""
     made = {}
 
     class FakeWriter:
         def __init__(self, path, fourcc, fps, size):
             self.name = "original" if "_original" in str(path) else "overlay"
             self.frames, self.released = 0, False
+            self.opened = original_opens or self.name != "original"
+            self.path = str(path)
             made[self.name] = self
+
+        def isOpened(self):
+            return self.opened
 
         def write(self, image):
             if delay:
@@ -184,6 +190,16 @@ def test_a_failing_writer_does_not_block_the_loop_and_close_raises_after_both_fi
         run_race(ListSource(frames(20), []), FixedPilot(), [], rec)
     assert made["original"].frames == 2 and made["original"].released  # the file that failed is still closed
     assert made["overlay"].frames == 20 and made["overlay"].released  # the other video got every frame
+
+
+def test_a_video_file_that_cannot_be_opened_is_an_error_with_its_path_not_a_silent_success(tmp_path, monkeypatch):
+    made = fake_writers(monkeypatch, original_opens=False)
+    rec = RaceRecorder(tmp_path, "w3", fps=20, queue_size=2)
+    with pytest.raises(OSError, match="w3_original.mp4"):  # a locked file (player open on Windows) or a missing codec
+        run_race(ListSource(frames(12), []), FixedPilot(), [], rec)  # and the loop does not hang on the dead file (tiny queue)
+    assert made["original"].frames == 0 and made["original"].released
+    assert made["overlay"].frames == 12 and made["overlay"].released  # the other video is complete
+    assert rec.stats()["written"] == 0  # the summary line shows the failed file, not "written 12"
 
 
 def test_a_full_queue_makes_the_loop_wait_and_no_frame_is_lost(tmp_path, monkeypatch):

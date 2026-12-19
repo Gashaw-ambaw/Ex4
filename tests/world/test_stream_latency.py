@@ -73,3 +73,24 @@ def test_the_text_says_what_the_number_is_not(tmp_path, capsys):
     assert sl.main(["--report", str(path)]) == 0
     out = capsys.readouterr().out
     assert "500" in out and "upper limit" in out and "not the motor alone" in out.lower()
+
+
+class DeadSource:
+    """A wrong address: the camera never gives a frame (latest() returns None at once, like a closed stream)."""
+
+    def __init__(self):
+        self.closed = False
+
+    def latest(self):
+        return None
+
+    def close(self):
+        self.closed = True
+
+
+def test_a_stream_that_never_gives_a_frame_ends_with_a_clear_message_not_a_hang(tmp_path):
+    source = DeadSource()
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="no camera frame"):
+        sl.run(source, tmp_path, shots=3, every_s=0.03, first_frame_timeout_s=0.3)
+    assert time.monotonic() - started < 2.0 and source.closed

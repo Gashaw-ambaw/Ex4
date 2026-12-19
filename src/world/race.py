@@ -27,6 +27,8 @@ class _VideoThread:
         self.writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
         self.queue: queue.Queue = queue.Queue(queue_size)
         self.error: BaseException | None = None  # the first error of the writer; close() raises it at the end
+        if not self.writer.isOpened():  # a file locked by a player (Windows) or a missing codec: say so, do not claim "written N"
+            self.error = OSError(f"cannot open the video file {path} (is it open in a player? no mp4 codec?)")
         self.written = 0  # video frames really written (a repeated frame counts each time)
         self.peak = 0  # most frames that waited in the queue at one moment
         self.thread = threading.Thread(target=self._run, name=f"race-writer-{label}", daemon=True)  # daemon: never blocks the exit
