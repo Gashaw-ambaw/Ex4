@@ -356,7 +356,13 @@ def run_race_cmd(args: argparse.Namespace) -> int:
     sinks.append(CsvCommandSink(args.out, name))
     recorder = RaceRecorder(args.out, name, fps=fps)
     # A race does not stop when the car leaves the road: it runs until 60 s are over (or max_frames) or Ctrl+C.
-    frames = run_race(source, pilot, sinks, recorder, max_frames=args.max_frames)
+    try:
+        frames = run_race(source, pilot, sinks, recorder, max_frames=args.max_frames)
+    except KeyboardInterrupt:
+        # Ctrl+C is a normal way to end a race by hand: run_race has already sent STOP and closed the files, so print the
+        # same summary as after a normal end (no stack trace) and keep the exit clean.
+        frames = recorder.stats()["processed"]
+        print("race stopped by Ctrl+C")
     reason = getattr(source, "stop_reason", None)  # only the car source has one
     if reason:
         print(f"race ended: {reason} (STOP sent)")

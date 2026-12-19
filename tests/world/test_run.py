@@ -369,6 +369,30 @@ def test_race_prints_why_it_ended(tmp_path, capsys):
     assert "race ended: end of stream (STOP sent)" in capsys.readouterr().out
 
 
+def test_ctrl_c_in_a_car_race_still_prints_the_summary_without_a_stack_trace(tmp_path, monkeypatch, capsys):
+    import src.world.race as race
+    from src.common import Command, PilotOutput
+
+    def interrupted_race(source, pilot, sinks, recorder, max_frames):
+        for i in range(4):  # four frames are processed, then the user presses Ctrl+C
+            recorder.write(Frame(image=np.zeros((36, 64, 3), np.uint8), index=i, timestamp=i / 25),
+                           PilotOutput(Command(60, 30), path=[], line_found=False))
+        for sink in sinks:
+            sink.close()
+        recorder.close()
+        source.close()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(race, "run_race", interrupted_race)
+    video = tmp_path / "v.mp4"
+    write_video(video, 30)
+    frames = run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--name", "c", "--out", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert frames == 4 and "race stopped by Ctrl+C" in out
+    assert "recorder: processed 4" in out  # the summary is the reason for this test: it was missing after Ctrl+C
+    assert len(list(tmp_path.glob("*_c_original.mp4"))) == 1
+
+
 # --- choosing the simulator track, car and pilot ---
 
 
