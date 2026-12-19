@@ -26,6 +26,8 @@ flowchart LR
 | Overlay | PILOT | src/pilot/overlay.py, overlay_video.py | exists |
 | Race CSV log (a sink) | PILOT | per-video CSV in overlay_video.py; race sink `src/pilot/race_csv.py` (used in `run.py race`) | exists |
 | `run.py` (single entry point, D28) | WORLD | run.py (`sim`, `race` (`--throttle-max`, videos at the measured camera rate of the car or the file's own rate for `--video`, written by background threads, one summary line at the end, car pilot built with the measured camera pitch), `probe` = car-day measuring tool for SRS B.6, [car day](world/car_day.md)), src/world/sim/demo.py, src/world/race.py | partly |
+| Race recorder (`RaceRecorder`) | WORLD | src/world/race.py (`run_race`) | exists: one thread and one queue for each video file (original, overlay), a frame is never dropped (D4), a file that cannot be opened is an error, one `recorder:` summary line at the end of a race (D43) |
+| Car-day tools | WORLD | src/world/stream_latency.py (stream delay), src/world/replay_latency.py (`latency_s` replay), src/world/locate_failure.py | exists; used by hand on car day, not part of a race |
 | Phone web app (D5) | WORLD | not yet | planned |
 
 Zones and who edits what: see [CONTRIBUTING](../CONTRIBUTING.md).
