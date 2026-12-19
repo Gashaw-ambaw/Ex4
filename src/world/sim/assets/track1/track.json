@@ -12,5 +12,5 @@
  ],
  "cm_per_photo_px": 0.1,
  "road_width_cm": 14.2,
- "note": "MEASURED with a ruler 2026-12-19: sheet 100 x 70 cm; road width 13.5-16.1 cm at 6 places (hand drawn), mean 14.25; see local/track1_measurements_2026-12-19.md"
+ "note": "MEASURED with a ruler 2026-12-19: sheet 100 x 70 cm; road width 13.5-16.1 cm at 6 places (hand drawn), mean 14.25; see docs/world/track1_measured.md"
 }
