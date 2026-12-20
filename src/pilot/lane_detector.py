@@ -69,6 +69,15 @@ class LaneDetectorConfig:
     dash_max_width: int = 80  # px; bounding-box limits: the solid borders are much longer
     dash_max_height: int = 45  # px
     dash_max_aspect: float = 8.0  # long/short side of the box; thin slivers are pieces of a border
+    # Close to the car a dash is bigger than the pixel limits above (tall straight ahead, wide and thin across the image
+    # in a bend). Such a blob is still a dash if it measures like one ON THE FLOOR. OFF by default (0); on in the
+    # real-car profile (lane_pilot.py), vision_notes.md "Near dash".
+    near_dash_range_cm: float = 0.0  # > 0: applies to blobs whose nearest point is at most this far from the camera
+    near_dash_max_length_cm: float = 7.0  # the painted dashes are 2.5-5 cm long, up to 6 cm measured with blur
+    near_dash_max_width_cm: float = 1.2  # 0.5-0.8 cm wide, ~1.0 cm when the dash itself is curved
+    near_dash_min_width_cm: float = 0.3  # less = a sliver: the last rows of a dash leaving the image, a floor joint
+    near_dash_min_ring: float = 0.9  # fraction of the ring around it that must be track (min_track_ring for the others):
+    #                                  sheet on all sides; at the sheet border one side is the floor
     track_margin: int = 4  # px; ring around a dash that must be "track" (light for dark lines)
     min_track_ring: float = 0.6  # fraction of that ring that must be track (rejects clutter off the track)
     colour_chroma: int = 60  # a pixel is "coloured" if max(B,G,R) - min(B,G,R) >= this (0 = colour test off).
@@ -197,6 +206,10 @@ class LaneDetectorConfig:
                              "max_gap_darkness in [0, 1]")
         if min(self.dash_max_length_cm, self.dash_max_width_cm, self.ground_max_start_cm) < 0:
             raise ValueError("dash_max_length_cm, dash_max_width_cm and ground_max_start_cm must be >= 0")
+        if self.near_dash_range_cm < 0 or self.near_dash_max_length_cm <= 0 or not (
+                0 <= self.near_dash_min_width_cm < self.near_dash_max_width_cm) or not 0 <= self.near_dash_min_ring <= 1:
+            raise ValueError("need near_dash_range_cm >= 0, near_dash_max_length_cm > 0, near_dash_min_ring in [0, 1] "
+                             "and 0 <= near_dash_min_width_cm < near_dash_max_width_cm")
         if self.sheet_min_chroma <= 0 or self.sheet_max_gain < 1 or not 0 < self.sheet_learn_rate <= 1 or (
                 self.sheet_memory_frames < 0):
             raise ValueError("need sheet_min_chroma > 0, sheet_max_gain >= 1, 0 < sheet_learn_rate <= 1 "
@@ -242,6 +255,7 @@ class _Blob:
     peak: float = 0.0  # strongest line response inside the blob (contrast)
     gx: float = 0.0  # same point on the floor (cm ahead of the camera, cm to the right); used by ground chaining
     gy: float = 0.0
+    width_cm: float = 0.0  # size across its main direction on the floor (0 = not measured)
 
 
 def _to_ground_many(cam: CameraModel, u: np.ndarray, v: np.ndarray, width: int, height: int) -> np.ndarray | None:
@@ -550,7 +564,8 @@ class LaneDetector:
         blobs = []
         for i in range(1, n):
             _, top, w, h, area = stats[i]
-            why = self._reject_reason(stats[i], integral, colour_integral)
+            near = cfg.near_dash_range_cm > 0 and self._is_near_dash(stats[i], labels, i, y_offset)
+            why = self._reject_reason(stats[i], integral, colour_integral, near)
             cx, cy = centroids[i]
             if self.debug is not None:
                 self.debug.append((float(cx), float(cy) + y_offset, why or "ok"))
@@ -572,7 +587,8 @@ class LaneDetector:
                 if darkest > cfg.max_core_brightness * self._track_level:
                     self._why("pale")
                     continue
-            if cfg.dash_max_length_cm > 0 or cfg.dash_max_width_cm > 0:
+            size = None
+            if cfg.dash_max_length_cm > 0 or cfg.dash_max_width_cm > 0 or cfg.near_dash_range_cm > 0:
                 size = self._floor_size(crop, left, top + y_offset)
                 if self.debug is not None and size is not None:
                     self.debug[-1] = (self.debug[-1][0], self.debug[-1][1], f"{size[0]:.0f}x{size[1]:.1f}")
@@ -586,30 +602,53 @@ class LaneDetector:
             peak = 0.0
             if response is not None and cfg.min_peak_ratio > 0:
                 peak = float(response[top : top + h, left : left + w][crop].max())
-            blobs.append(_Blob(float(cx), float(cy) + y_offset, peak))
+            blobs.append(_Blob(float(cx), float(cy) + y_offset, peak, width_cm=size[1] if size else 0.0))
         if response is not None and cfg.min_peak_ratio > 0 and blobs:
             # Relative contrast test: faint marks next to full-contrast dashes are not dashes.
             floor = cfg.min_peak_ratio * max(b.peak for b in blobs)
             blobs = [b for b in blobs if b.peak >= floor]
         return blobs
 
-    def _reject_reason(self, stat: np.ndarray, integral: np.ndarray | None, colour_integral: np.ndarray | None) -> str:
-        """Why a connected component is not a dash ("" = it may be a dash)."""
+    def _is_near_dash(self, stat: np.ndarray, labels: np.ndarray, label: int, y_offset: int) -> bool:
+        """True if a component over the pixel limits is a dash close to the car, by its size on the floor."""
         cfg = self.config
         left, top, w, h, area = (int(v) for v in stat)
-        if not cfg.dash_min_area <= area <= cfg.dash_max_area:
-            return "area"
-        if w > cfg.dash_max_width or h > cfg.dash_max_height:
-            return "size"
-        if max(w, h) > cfg.dash_max_aspect * min(w, h):
-            return "thin"
+        if area < cfg.dash_min_area or top == 0:
+            return False
+        if (area <= cfg.dash_max_area and w <= cfg.dash_max_width and h <= cfg.dash_max_height
+                and max(w, h) <= cfg.dash_max_aspect * min(w, h)):
+            return False  # inside the pixel limits: nothing to decide here
+        if left == 0 or left + w >= self._size[0]:
+            return False  # cut by the side of the image: what is left of a road edge leaving the view looks like a dash
+        crop = labels[top : top + h, left : left + w] == label
+        u = left + float(np.nonzero(crop[-1])[0].mean())  # lowest row = nearest point
+        nearest = cfg.camera.to_ground(u, float(top + y_offset + h - 1), *self._size)
+        if nearest is None or math.hypot(*nearest) > cfg.near_dash_range_cm:
+            return False
+        size = self._floor_size(crop, left, top + y_offset)
+        return (size is not None and size[0] <= cfg.near_dash_max_length_cm
+                and cfg.near_dash_min_width_cm <= size[1] <= cfg.near_dash_max_width_cm)
+
+    def _reject_reason(self, stat: np.ndarray, integral: np.ndarray | None, colour_integral: np.ndarray | None,
+                       near_dash: bool = False) -> str:
+        """Why a connected component is not a dash ("" = it may be a dash). ``near_dash``: its size was checked on
+        the floor (_is_near_dash), so the pixel limits do not apply."""
+        cfg = self.config
+        left, top, w, h, area = (int(v) for v in stat)
+        if not near_dash:
+            if not cfg.dash_min_area <= area <= cfg.dash_max_area:
+                return "area"
+            if w > cfg.dash_max_width or h > cfg.dash_max_height:
+                return "size"
+            if max(w, h) > cfg.dash_max_aspect * min(w, h):
+                return "thin"
         if top == 0:  # touches the top of the region: background clutter, not a dash on the track
             return "top"
         box = (left, top, w, h)
         if integral is not None:
             # A dash lies ON the track: the ring around its box must be mostly track surface.
             frac = self._ring_fraction(integral, box, cfg.track_margin)
-            if frac is not None and frac < cfg.min_track_ring:
+            if frac is not None and frac < (cfg.near_dash_min_ring if near_dash else cfg.min_track_ring):
                 return "ring"
         if colour_integral is not None:
             # A dash and the track around it are grey/white/black. A kerb block is coloured itself
@@ -688,6 +727,12 @@ class LaneDetector:
             chain = self._grow_both_ways(seed, blobs)
             if score(chain) > score(fresh):
                 fresh = chain
+
+        if cfg.near_dash_range_cm > 0 and tracked and score(fresh) > score(tracked):
+            known = {id(b) for b in tracked}
+            added = [b for b in fresh if id(b) not in known]
+            if len(added) == len(fresh) - len(tracked) and all(b.width_cm >= cfg.near_dash_min_width_cm for b in added):
+                return fresh  # the same line, with the dash next to the car as well (a real dash, not a speck)
 
         # The tracked line wins unless a fresh chain is clearly better (avoids locking onto a wrong line).
         if len(tracked) >= cfg.keep_tracked_chain and score(tracked) + cfg.switch_margin >= score(fresh):

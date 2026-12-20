@@ -355,7 +355,7 @@ looked at are mostly better (dashes in bluish light are kept).
 - pink, on the road: the line is on the dashes in the contact sheets, no solid edge or floor joint is followed. When
   the nearest dash is left out of the chain, the near end of the line is extended from the far dashes and is up to
   ~25 px (of 424, by eye) beside that dash (lect2 f110, lect3 f150, f162, f174). Cause: that dash is taller than
-  `dash_max_height` (45 px); the same rule applies on white sheets, not changed here;
+  `dash_max_height` (45 px). Fixed the same day, see "Near dash" below;
 - pink, car already off the sheet: one frame seen where the chain mixes dashes of two roads (lect2 f225);
 - home runs: after more than 90 lost frames on the brown wooden floor, a floor joint can be chained (essai8
   f204-239). essai12 f353-359: a blurred road edge is followed;
@@ -364,6 +364,50 @@ looked at are mostly better (dashes in bluish light are kept).
 
 Tests: `tests/pilot/test_sheet_colour.py` (pink, blue and white sheets, kerb rejected on each, shadow, car half off
 the sheet, coloured floor, reset, config validation).
+
+## Near dash (real-car profile, 2026-12-17)
+
+**Problem.** The dash right in front of the car is taller than `dash_max_height` (45 px) on the pink sheet, so it was
+dropped. The path was then fitted on the further dashes and extended to the bottom of the image in the wrong place,
+mostly at bend entries. In a hairpin the same limits (`dash_max_width`, `dash_max_aspect`) removed the near dash lying
+across the image: line lost, or the painted sign chained instead (rose_h1 at 10.07-10.10 s).
+
+**Fix** (`near_dash_range_cm`, 0 = off by default, 12 cm in `REAL_CAR_DETECTOR`). A blob over the pixel limits is still
+a dash if all of these hold:
+- its nearest point is at most 12 cm from the camera;
+- on the floor it is at most 7 cm long and 0.3-1.2 cm wide (measured near dashes: up to 5.9 cm long, 0.4-0.8 cm wide);
+- it does not touch the left or right side of the image. This is the important one: a road edge leaving the view
+  shrinks through every dash size, but it always touches the side;
+- at least 90 % of the ring around it is track. All the other tests (colour, solid edge, contrast) still apply.
+
+Second part: a fresh chain that holds the whole tracked chain plus a real dash nearer to the car replaces it. Before,
+tracking could keep the line that starts at the second dash (lect3_ref3 at 6.0 s).
+
+**Replay**, old -> new. Distance = from the near end of the true near dash to the yellow line, in px of 424. The true
+dash is picked by an automatic floor-size rule and checked by eye on contact sheets only, not labelled by hand:
+
+| Run | Found | Distance, 90th percentile | Frames over 15 px |
+|---|---|---|---|
+| 2026-12-17 lect2_ref2, t <= 5 s (pink) | 97.9 -> 97.9 % | 28.6 -> 9.1 | 35.7 -> 2.1 % |
+| 2026-12-17 lect3_ref3, t <= 13 s (pink) | 100 -> 100 % | 20.0 -> 12.6 | 15.1 -> 1.2 % |
+| 2026-12-17 rose_h1, t <= 11 s (pink) | 96.3 -> 97.6 % | 6.4 -> 6.4 | 0.4 -> 0 % |
+| 2026-12-17 rose_a1, t <= 16 s (pink) | 93.1 -> 93.1 % | 25.4 -> 8.6 | 11.1 -> 0 % |
+| 2026-12-14 lect1_voiture2_essai2, t <= 19.5 s (white) | 100 -> 100 % | 8.8 -> 8.6 | 1.4 -> 0 % |
+| 2026-12-17 lect1_ref1, t <= 4.2 s (white) | 100 -> 100 % | 5.5 -> 5.8 | 0 -> 0 % |
+
+In the 22 other runs replayed (12 lab runs of 2026-12-14, 10 home runs) the share over 15 px never goes up and the
+found share never goes down. One found frame became lost, in essai21b.
+
+**Default stays off.** The simulator gains almost nothing, and with the rule off 600 of 600 frames checked are
+identical to the old detector.
+
+**Remaining failures:**
+- car picked up or off the sheet: the sheet border or a blurred shadow can now pass as a near dash and give a line
+  where there was none (2026-12-14 essai6 f520, f524; essai11 f626, f640);
+- essai21b f298: a piece of a blurred road edge is followed, the line was lost before;
+- rose_h1 from 10.77 s and rose_a1 from 14.9 s stay lost: no two dashes are in view there.
+
+Tests: `tests/pilot/test_near_dash.py`.
 
 ## Known failures (frame numbers)
 
