@@ -67,7 +67,25 @@ car is already in the corner (0.7 s of delay = 11 cm at 16 cm/s).
 |---|---|---|---|---|
 | 21:36 | Fix 1: `car.py` opens the stream with 2 FFmpeg decoder threads (fallback: plain open), 4 tests first | send-to-read 503 ms (median, local live H.264 stream through `CarFrameSource`, 12 threads) | 110 ms (p90 151 ms), 0 frames skipped; `tests/world` 335 passed | Yes. Not visible in the simulator (no decoder there); real loop expected about 0.64 -> 0.25 s (ESTIMATE). Side effect: an unreachable car now gives the error after 154 s instead of 124 s (MEASURED) |
 | 21:55 | Fix 3 trial: `near_dash_range_cm` 12 -> 30 (`REAL_CAR_DETECTOR`) | track1 0/5, checkpoints 34, exit 13.7 s; road1 0/5, 45, 21.25 s; slow 0/5, 10, 4.5 s; videos found 83.12 %, jumps 0.0380/frame | track1 0/5, 35, 14.5 s; road1 0/5, 45, 21.3 s; slow 0/5, 10, 4.5 s; videos 83.35 %, 0.0366/frame | No: +1 checkpoint is inside the seed spread (2); reverted |
+| 22:05 | Fix 2a: pose prediction at full lock with the turn loss 0.45 (`predict_turn_loss`, 6 tests first) | as above; stock_k6 5/5, 39.05 s | track1 0/5, 34, 14.75 s; road1 0/5, 45, 21.6 s; slow 0/5, 10, 4.5 s; stock_k6 5/5, 39.05 s | No: no suite better beyond the spread |
+| 22:09 | Fix 2b: pose prediction from the commands sent in the last 0.42 s (`predict_from_commands`) | as above | track1 0/5, 34, 13.35 s; road1 0/5, 45, **16.8 s**; slow 0/5, 10, 4.65 s | No: road1 leaves 4.45 s earlier. Code of 2a/2b parked on the local branch `trial/pose-prediction` (f487fbd), not on this branch |
+| 22:15 | Fix 4 screen (scratch patch, seeds 1-2): wide entry held until the car turns into the left bend | track1 exits 14.55 / 13.2 s; road1 21.25 / 21.3 s | track1 14.2 / 14.55 s; road1 **9.85 / 9.8 s** (top-left corner: held wide, the 15.6 cm arc runs off the outer edge); both sides: track1 15.05 / 15.05, road1 9.85 / 9.9 | No: not implemented. Also screened, no gain (seed 1): lookahead 18/21, S anticipation 0.3/0.6, wide entry 2-6 cm on right bends, wide entry 5-6 cm, tight slow-down from 0.5, latency 0.75/1.0 with and without corner turn-in |
 
 ## Still broken
+- No clean lap in `real_track1`, `real_road1` or `slow_track1` (0/5 each). The deciding failures are bends where the
+  measured car (left 15.6 cm, right 12.9 cm) arrives badly placed after the bend before: road1's left U-turn,
+  track1's S (left hairpin, then right lobe). The 0.7 s suite still leaves at the first left corner (4.5 s).
+- Fix 1 is not yet measured on the car; the real loop after it is an ESTIMATE (about 0.25 s).
+- Video "stable detection" is a guard only (no on-road labels for 17 of the 22 videos).
+
+## Open decisions for B (and A)
+1. Commit the 42 race videos or not (809 MB; `.git` is already 1.9 GB).
+2. Car day: run `stream_latency` and a race with fix 1, then measure the loop again (yaw lag); set the pilot's
+   `latency_s` and the simulator delay from that number.
+3. Film full-lock circles per throttle byte (0x93, 0x96, 0x9A) and decide whether the simulator should model a
+   turning radius that depends on throttle (today it does not, so `--turn-gas` cannot help in the simulator).
+4. The real road width of the lecturer's track (road1 uses 9.7 cm, ESTIMATE from a photo).
+5. The pose-prediction fix (local branch `trial/pose-prediction`): the bug is real (the prediction drives 2x too far
+   at full lock), but it gave no simulator gain; A to decide whether to try it on the car.
 
 ## Proposed lines for the shared files (B decides)

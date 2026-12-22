@@ -51,3 +51,17 @@ Not tonight: a throttle-dependent turning radius in the simulator. The only data
 wider than 0x9A; 17-18 cm at 0x93 against about 12 cm at 0x9A in one overhead video); it would change the benchmark.
 It is the main open decision: A's full-lock circles per throttle byte decide it.
 After fix 3: diagnose the worst remaining failure again and add to this plan.
+
+## Added after fix 2 (22:05)
+Fix 2 (both switches) was not kept (see the report). Worst remaining failure, road1 seed 1, instrumented: before the
+left U-turn the wide entry reaches only 1.4 cm and drops to 0 after 0.3 s, because the first 10 cm of the path already
+bend (the U follows a right bend with no straight between). The car enters the U on its inside (about 5 cm from the
+outer edge it needs) and cannot finish the U at 15.6 cm.
+4. **Wide entry held until the car turns in (PILOT, `controller.py` `_cut_corner`).** Keep the left-bend shift while
+   the requested wheel does not yet turn left (wheel >= 50), not only while the first 10 cm are straight; once the car
+   turns into the bend it follows the line (essai7 lesson kept). Screened first on seeds 1-2; then test first.
+   **Screen result (22:13): not kept.** road1 now leaves at 9.8-10.0 s (was 21.2 s) at the top-left corner: held wide
+   there, the car's 15.6 cm arc runs off the outer edge. Holding it also for right bends: the same on road1. A wide
+   entry only helps together with an earlier turn-in that fits each corner, i.e. a real path planner over the
+   visible road; that is too big for tonight and goes to the open decisions.
+5. **Not code:** `run.py race` prints the decoder threads in use (car day check of fix 1).
