@@ -116,6 +116,7 @@ from the repo)
 | 23:15 | Screen (scratch, seeds 1-5): `latency_s` 0.42 -> 0.72 on slow_track1 (the pilot told the true 0.7 s delay) | 4.5 s, 2/12 (same as the bench) | 4.6 s, 2/12 | No gain: it steers a little from 2.0 s (wheel 36, straight is 50) but reaches full lock at 3.2 s, as with 0.42 (trace, seed 1) |
 | 23:24 | Screen (scratch, seeds 1-5): `corner_turn_in_cm` 30 and 36 (turn in as soon as a corner is seen) | slow 4.5 s; track1 34 checkpoints, 13.7 s; road1 45, 21.25 s | the same for 30 and 36: slow 4.7 s; track1 33, 14.1 s; road1 43-44, 19.15 s | No: road1 leaves 2.1 s earlier. 30 = 36 means no corner is found further than about 30 cm |
 | 23:28 | Screen (scratch, seeds 1-5): `corner_turn_in_cm` 30 + `near_dash_range_cm` 30 (the far leg of a corner seen more often) | as above | slow 4.7 s, 2/12; track1 37 checkpoints, 14.35 s; road1 45, 19.45 s | No: track1 +3 checkpoints, but road1 leaves 1.8 s earlier (reject rule) |
+| 23:35 | Screens (scratch, seeds 1-5): with `near_dash_range_cm` 30, `corner_turn_in_cm` 24; and 30 with `corner_deg` 60 | as above | cti 24: slow 4.7 s; track1 41 checkpoints (seed 4 all 12, not clean), 14.45 s; road1 45, 19.65 s. cti 30 + deg 60: track1 37, 14.45 s; road1 45, 19.6 s | No: road1 leaves 1.6 s earlier in both (reject rule). Best lead for later: track1 34 -> 41 checkpoints |
 
 Also screened without gain (seed 1, scratch): racing line 0.5/1.0, corner turn-in 20-28 cm, lookahead 12/18/21, S
 anticipation 0.3/0.6, turn gas 50, no wide entry, wide entry 5-6 cm or on right bends, tight slow-down from 0.5,
