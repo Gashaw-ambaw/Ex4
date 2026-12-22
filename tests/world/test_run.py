@@ -696,3 +696,21 @@ def test_race_prints_the_backend_and_the_ffmpeg_options_in_effect(tmp_path, monk
     monkeypatch.setenv(car.OPTIONS_ENV, "rtsp_transport;tcp|fflags;nobuffer")
     run.main(["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
     assert "stream backend: FFMPEG; ffmpeg options: rtsp_transport;tcp|fflags;nobuffer" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("attrs, line", [
+    ({"decode_threads": 2}, "decoder threads: 2"),
+    ({"decode_threads": None}, "decoder threads: unknown"),  # OpenCV does not report it
+    ({}, "decoder threads: unknown"),  # a source without the attribute (like FakeStream) must still work
+])
+def test_race_prints_the_decoder_threads_in_effect(attrs, line, tmp_path, monkeypatch, capsys):
+    # The stream opens with car.DECODE_THREADS FFmpeg threads (less delay): on car day the operator must see they are in effect.
+    from src.world import car
+
+    stream = FakeStream()
+    for name, value in attrs.items():
+        setattr(stream, name, value)
+    monkeypatch.setattr(car, "CarFrameSource", lambda url, timeout_s: stream)
+    spy_race(monkeypatch)
+    run.main(["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
+    assert line in capsys.readouterr().out.splitlines()
