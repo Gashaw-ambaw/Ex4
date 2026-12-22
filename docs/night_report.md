@@ -30,7 +30,7 @@ Good = a full lap under 60 s with no departure, in 5 of 5 simulator runs, and st
 
 Videos (22, 11 476 frames): line found 83.1 %, jumps 0.038 per frame; worst `2026-12-19_b_tg70_r1` 44 %.
 The track1 races of 2026-12-19 are the weakest (62-91 % found, 18-75 jumps each); the lecturer track 74-98 %.
-Note: `slow_track1` leaves at 4.5 s at the first right corner; the real races of 2026-12-19 left at about 4.6 s at the
+Note: `slow_track1` leaves at 4.5 s at the first corner (a left turn, the top-right corner of the track1 picture); the real races of 2026-12-19 left at about 4.6 s at the
 same corner (status.md). So a total delay of about 0.7 s reproduces the real failure (MEASURED, simulator, 5 seeds).
 Traces (seed 1): at the exit the wheel is at full lock for 1-2.5 s and the path asks 2-4 times the car's tightest
 curvature (`tight` 2-3.8): on track1 at full right, on road1 at full left; in `slow_track1` the turn starts when the
@@ -45,6 +45,16 @@ car is already in the corner (0.7 s of delay = 11 cm at 16 cm/s).
   gives 0.40 s on the simulator's 400 ms). Simulator with 0.64 s total: exit at 4.60 s, same corner, 2/12, like the car.
   OpenCV decodes the stream with 12 FFmpeg threads: 495-499 ms send-to-read on a local live H.264 stream, 106-112 ms
   with 2 threads (MEASURED, laptop). `slow_track1` (0.7 s) is therefore close to the real car.
+- **Control (b).** MEASURED in the simulator (real profile, 400 ms), scripts `diag_b`: in the 2 s before each exit the
+  wheel is at full lock and the line asks 1.5-3.8 times the car's tightest curvature; over whole runs the ask is
+  beyond the car in 49-57 % of frames, full lock in 35-46 %. road1 with zero delay still fails (19.9 s, 9/12); with the
+  full-left radius 12.9 cm instead of 15.6 it laps (29.65 s). track1: 25 % tighter radii alone 1/3 clean, with zero
+  delay too 2/2 clean. Bug: at full lock the pose prediction uses the straight speed (17.7 cm/s for 30 %) where the
+  car does 9.0 cm/s, so it predicts 27-33 degrees of turn over 0.42 s for 13-16 real. Dead-zone and trim compensation
+  agree with the simulated car within 1 %. Worse: lookahead 10, wide entry on both sides, edge nudge without its check.
+- **Geometry (own).** road1's bottom-left corner can be driven by a full-left arc of 15.6 cm (479 arc centres keep
+  the car point on the road with 8 cm straight before and after; 18 cm also works), so the corner itself is not too
+  tight: the car arrives there still heading south-west from the bend before (trace seed 1).
 - **Physics (own, oracle).** Seed 1, 400 ms: a car that turns 20 % tighter laps road1 (25.5 s); track1 fails at 1.2x
   (12.4 s) and laps at 1.5x (21.45 s); 100-250 ms delay with the real radius still fails on both. Existing pilot options
   (racing line 0.5/1.0, corner turn-in 25, lookahead 12, turn gas 50, no wide entry) give no clean lap (seed 1);
@@ -56,6 +66,7 @@ car is already in the corner (0.7 s of delay = 11 cm at 16 cm/s).
 | Time | Change | Before | After | Kept? |
 |---|---|---|---|---|
 | 21:36 | Fix 1: `car.py` opens the stream with 2 FFmpeg decoder threads (fallback: plain open), 4 tests first | send-to-read 503 ms (median, local live H.264 stream through `CarFrameSource`, 12 threads) | 110 ms (p90 151 ms), 0 frames skipped; `tests/world` 335 passed | Yes. Not visible in the simulator (no decoder there); real loop expected about 0.64 -> 0.25 s (ESTIMATE). Side effect: an unreachable car now gives the error after 154 s instead of 124 s (MEASURED) |
+| 21:55 | Fix 3 trial: `near_dash_range_cm` 12 -> 30 (`REAL_CAR_DETECTOR`) | track1 0/5, checkpoints 34, exit 13.7 s; road1 0/5, 45, 21.25 s; slow 0/5, 10, 4.5 s; videos found 83.12 %, jumps 0.0380/frame | track1 0/5, 35, 14.5 s; road1 0/5, 45, 21.3 s; slow 0/5, 10, 4.5 s; videos 83.35 %, 0.0366/frame | No: +1 checkpoint is inside the seed spread (2); reverted |
 
 ## Still broken
 
