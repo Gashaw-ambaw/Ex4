@@ -35,6 +35,11 @@ FPS_FALLBACK = 25.0  # ESTIMATE: frame rate used when a video file or the stream
 FRAME_TIMEOUT_S = 1.0  # ESTIMATE, A's suggestion after essai7: the WiFi stream jumped and 0.3 s stopped a good run (largest gap in essai5/6 was 81 ms)
 FIRST_FRAME_TIMEOUT_S = 5.0  # ESTIMATE, RTSP start takes time; before the first frame the car has no command yet
 STOP_REPEATS = 10  # lecturer's stop_and_center: STOP 10 times, 0.05 s apart (UDP can drop packets)
+# FFmpeg decoder threads for the stream. MEASURED 2026-12-22 on this laptop, a local live H.264 stream at 25.8 fps with the
+# frame number in the picture, time from send to read: OpenCV's default (12 threads here) 495-499 ms, 2 threads 106-112 ms,
+# 1 thread could not keep up (p90 752 ms); the options flags;low_delay|fflags;nobuffer changed nothing (499 ms).
+# The car stream's codec is not checked yet.
+DECODE_THREADS = 2
 
 
 def wheel_to_byte(wheel: int) -> int:
@@ -194,13 +199,18 @@ class CarFrameSource(FrameSource):
         # first_frame_timeout_s: the wait for the very first frame is longer (the stream is still starting).
         # pace_fps: only for a video file (dry run): read at this frame rate (True = the file's own), like a camera, not as fast as possible.
         self.pace_fps = pace_fps
+        self.decode_threads: int | None = None  # decoder threads in use, if OpenCV reports them (only for a stream opened here)
         if capture is None:
-            capture = cv2.VideoCapture(url)
+            capture = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, DECODE_THREADS])
+            if not capture.isOpened():  # another backend, or an OpenCV that refuses the parameter: OpenCV's plain open
+                capture = cv2.VideoCapture(url)
             if not capture.isOpened():
                 raise ConnectionError(f"cannot open the car video {url} (is the laptop on the car WiFi?)")
             # Lecturer's line. MEASURED 2026-12-19 on a video file: the FFMPEG backend answers False, so it does nothing;
             # the reader thread below already keeps only the newest frame.
             capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            threads = capture.get(cv2.CAP_PROP_N_THREADS)  # read before the reader thread starts (see self.fps below)
+            self.decode_threads = int(threads) if threads >= 1 else None  # 0 or less: the backend does not report it
         self.capture = capture
         # Which OpenCV backend opened the stream (FFMPEG is expected); run.py prints it on car day.
         self.backend = capture.getBackendName() if hasattr(capture, "getBackendName") else "unknown"

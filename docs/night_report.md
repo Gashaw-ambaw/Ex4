@@ -55,6 +55,7 @@ car is already in the corner (0.7 s of delay = 11 cm at 16 cm/s).
 ## Steps
 | Time | Change | Before | After | Kept? |
 |---|---|---|---|---|
+| 21:36 | Fix 1: `car.py` opens the stream with 2 FFmpeg decoder threads (fallback: plain open), 4 tests first | send-to-read 503 ms (median, local live H.264 stream through `CarFrameSource`, 12 threads) | 110 ms (p90 151 ms), 0 frames skipped; `tests/world` 335 passed | Yes. Not visible in the simulator (no decoder there); real loop expected about 0.64 -> 0.25 s (ESTIMATE). Side effect: an unreachable car now gives the error after 154 s instead of 124 s (MEASURED) |
 
 ## Still broken
 

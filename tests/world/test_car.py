@@ -4,6 +4,7 @@ import socket
 import threading
 import time
 
+import cv2
 import numpy as np
 import pytest
 
@@ -302,6 +303,76 @@ def test_source_reads_the_fps_before_the_reader_thread_starts():
 def test_source_that_cannot_open_raises():
     with pytest.raises(ConnectionError):
         CarFrameSource(url="no_such_video.mp4", timeout_s=0.2)
+
+
+# --- Opening the stream: FFmpeg with DECODE_THREADS decoder threads, else OpenCV's plain open ---
+
+
+class OpenableCapture(FakeCapture):
+    """A FakeCapture with the calls CarFrameSource makes on a capture it opened itself. No frames: the reader ends at once."""
+
+    def __init__(self, opened, threads):
+        super().__init__(0, fps=25.0)
+        self.opened, self.threads = opened, threads
+
+    def isOpened(self):
+        return self.opened
+
+    def set(self, prop, value):
+        return False  # what the FFMPEG backend answers for CAP_PROP_BUFFERSIZE
+
+    def get(self, prop):
+        self.calls.append("get")
+        return self.threads if prop == cv2.CAP_PROP_N_THREADS else self.fps
+
+
+class OpenerSpy:
+    """Stands in for cv2.VideoCapture(...): records the arguments of each call; call k gives a capture opened if opens[k]."""
+
+    def __init__(self, opens, threads=2.0):
+        self.opens, self.threads, self.calls = opens, threads, []
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        return OpenableCapture(self.opens[len(self.calls) - 1], self.threads)
+
+
+FFMPEG_2_THREADS = ("rtsp://car", cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 2])  # the first open CarFrameSource tries
+
+
+def test_source_opens_the_stream_with_ffmpeg_and_2_decoder_threads(monkeypatch):
+    # MEASURED 2026-12-22 (local live stream): OpenCV's default 12 threads gave about 0.5 s delay, 2 threads about 0.1 s.
+    opener = OpenerSpy([True])
+    monkeypatch.setattr(car.cv2, "VideoCapture", opener)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    source.close()
+    assert car.DECODE_THREADS == 2
+    assert opener.calls == [FFMPEG_2_THREADS]
+    assert source.decode_threads == 2  # the count OpenCV reports, so run.py can print it
+
+
+def test_source_falls_back_to_the_plain_open_when_the_ffmpeg_open_fails(monkeypatch):
+    # Another backend, or an OpenCV that refuses the thread parameter: the stream must still open.
+    opener = OpenerSpy([False, True], threads=0.0)
+    monkeypatch.setattr(car.cv2, "VideoCapture", opener)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    source.close()
+    assert opener.calls == [FFMPEG_2_THREADS, ("rtsp://car",)]
+    assert source.decode_threads is None  # 0 = this backend does not report a thread count
+
+
+def test_source_raises_when_neither_open_works(monkeypatch):
+    opener = OpenerSpy([False, False])
+    monkeypatch.setattr(car.cv2, "VideoCapture", opener)
+    with pytest.raises(ConnectionError):
+        CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    assert opener.calls == [FFMPEG_2_THREADS, ("rtsp://car",)]
+
+
+def test_a_capture_given_by_the_caller_has_no_decode_thread_count():
+    source = CarFrameSource(capture=FakeCapture(0), timeout_s=0.2)
+    source.close()
+    assert source.decode_threads is None  # the caller opened it, CarFrameSource does not ask it
 
 
 def test_stop_constant_matches_the_contract():
