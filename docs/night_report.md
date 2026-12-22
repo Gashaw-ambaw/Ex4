@@ -86,8 +86,13 @@ Also screened without gain (seed 1, scratch): racing line 0.5/1.0, corner turn-i
 anticipation 0.3/0.6, turn gas 50, no wide entry, wide entry 5-6 cm or on right bends, tight slow-down from 0.5,
 `latency_s` 0.75/1.0. Turn gas cannot help in this simulator (its turning radius ignores throttle).
 
-## Final check
-(pending: final benchmark, full tests, decoder headroom under race load)
+## Final check (MEASURED, agent run, 22:35-22:46, commit 65d6f98)
+- `night_bench --label final` (523 s): the same as the baseline, seed by seed, in all 4 suites and on the 22 videos.
+  Expected, since no PILOT change is left on this branch. It also shows that the benchmark repeats exactly.
+- `pytest -q tests`: 597 passed in 79 s, 0 failed. The 2 timing tests passed this time.
+- Decoder headroom: on a local live 1280x720 H.264 stream through `CarFrameSource` with 2 threads, send-to-read was
+  91 ms median (p10 88, p90 127) with a dry race running beside it, and 91 ms (p10 87, p90 126) without it. 0 frames
+  were skipped. The dry race used only about 1.7 cores, so a full race on the car day may leave less room (ESTIMATE).
 
 ## Open decisions for B (and A)
 1. Commit the 42 race videos or not (809 MB). They include 9 of the 22 benchmark videos (the 2026-12-19 races):
@@ -98,7 +103,8 @@ anticipation 0.3/0.6, turn gas 50, no wide entry, wide entry 5-6 cm or on right 
    turning radius that depends on throttle. Today's data are rough: the 0x96 circle about 15 % wider than at 0x9A,
    17-18 cm at 0x93 against about 12 cm at 0x9A (MEASURED by A from overhead videos, controller_notes).
 4. The real road width of the lecturer's track (road1 uses 9.7 cm, ESTIMATE from a photo).
-5. Decoder headroom: 1 thread could not keep up on this laptop; 2 threads under race load: see Final check.
+5. Decoder headroom: 1 thread could not keep up on this laptop. 2 threads kept up beside a light dry race (91 ms,
+   Final check). Check it on the car day under a full race.
 6. Benchmark detail for later (not changed tonight): the video `jump_rate` is per pair of frames in each row but per
    frame in the summary.
 7. The pose-prediction fix (`trial/pose-prediction`): the bug is real, but it gave no simulator gain; A to decide
