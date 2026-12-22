@@ -142,8 +142,10 @@ anticipation 0.3/0.6, turn gas 50, no wide entry, wide entry 5-6 cm or on right 
 4. The real road width of the lecturer's track (road1 uses 9.7 cm, ESTIMATE from a photo).
 5. Decoder headroom: 1 thread could not keep up on this laptop. 2 threads kept up beside a light dry race (91 ms,
    Final check). Check it on the car day under a full race.
-6. Benchmark detail for later (not changed tonight): the video `jump_rate` is per pair of frames in each row but per
-   frame in the summary.
+6. Benchmark details for later (not changed tonight): the video `jump_rate` is per pair of frames in each row but per
+   frame in the summary. The reject rule (first exit 1.4 s or more earlier) also fires when the car only reaches the
+   same failing corner sooner: with turn-in 24 and near dashes 30, road1 leaves at the same place (the bottom-left
+   U-turn, y about 97 cm) about 1.6 s sooner (trace, seed 1, MEASURED). Refine the rule or not?
 7. The pose-prediction fix (`trial/pose-prediction`): the bug is real, but it gave no simulator gain; A to decide
    whether to try it on the car.
 8. Next pilot step: plan the line from a map of the track, since on the pilot's line the margin is gone about 6 s
