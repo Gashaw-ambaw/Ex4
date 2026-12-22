@@ -9,11 +9,13 @@ Good = a full lap under 60 s with no departure, in 5 of 5 simulator runs, and st
 - **Kept:** the benchmark (`src/world/sim/night_bench.py`); the car stream decoded with 2 FFmpeg threads
   (send-to-read 503 -> 110 ms on a local live stream, MEASURED), which should remove about 0.39 s of the measured
   0.64 s real loop (ESTIMATE: local stream, not the car); `run.py race` prints the thread count and warns if it is
-  not 2; the benchmark stops when no race video is found or one has 0 frames.
-- **Why no lap:** the measured car (full left 15.6 cm, full right 12.9 cm, MEASURED by A, D37) meets some bends badly
-  placed (road1's left U-turn right after a right bend, track1's S); its camera sees about 20-25 cm ahead (ESTIMATE,
-  controller_notes), too little to plan the approach; simple line shifts moved the failure to another corner. With
-  0.7 s of delay it left at the first corner with every change tried tonight.
+  not 2; the benchmark stops when no race video is found or one has 0 frames; a reachability check of a corner for
+  the measured car (`src/world/sim/reach.py`).
+- **Why no lap:** the turning radius alone is not the cause. A search on the simulator road finds a line past both
+  failing corners for the measured car (full left 15.6 cm, full right 12.9 cm, MEASURED by A, D37). But the pilot's
+  line makes the failure unavoidable early, about 3-6 s before the exit. That is further ahead than the pilot sees
+  (20-31 cm). Simple line shifts only moved the failure (Diagnosis, Reachability). With 0.7 s of delay it left at
+  the first corner with every change tried tonight.
 
 ## Assumptions (no questions asked tonight)
 1. **First commit.** The only uncommitted files were 42 race videos in `outputs/races/` (809 MB, MEASURED,
@@ -62,8 +64,19 @@ from the repo)
   the pilot's straight speed (17.7 cm/s for 30 %), but the simulated car (16.3 cm/s straight at 0x93,
   `measured_car.py`) does 9.0 cm/s there, so it predicts 27-33 degrees of turn over 0.42 s for 13-16 real.
   Dead-zone and trim compensation agree with the simulated car within 1 %.
-- **Physics (own, oracle, seed 1, 400 ms, MEASURED):** a car that turns 20 % tighter laps road1 (25.5 s); track1 fails
-  at 1.2x (12.4 s) and laps at 1.5x (21.45 s); 100-250 ms delay with the real radius still fails on both.
+- **Physics (own, oracle, seed 1, 400 ms, MEASURED):** with tonight's pilot, a car that turns 20 % tighter laps road1
+  (25.5 s); track1 fails at 1.2x (12.4 s) and laps at 1.5x (21.45 s); 100-250 ms delay with the real radius still
+  fails on both.
+- **Reachability (own, after the plan, MEASURED, `src/world/sim/reach.py`):** a search over full-left, straight and
+  full-right steps of 1 cm on the simulator road, for a point car with no delay.
+  - From any place across the road and any heading within 30 degrees, about 6 s before the exit (seed 1 poses), the
+    measured car gets past track1's S and U-turn with more than 3 cm to the road edge, and past road1's U-turn with
+    more than 2 cm.
+  - From the car's own pose: track1 at 8.6, 10.0 and 11.4 s only with less than 1 cm (exit 14.55 s); road1 at 15.4 s
+    with less than 1 cm, and from 16.4 s not at all (exit 21.25 s).
+  - The pilot sees the line up to 20 cm ahead on track1 and 31 cm on road1 (`visible_cm`, simulator, last 6 s before
+    the exit). A rule that reacts to what it sees cannot set up these corners. The line has to be planned further ahead.
+  - Check of the tool: a stretch the car really drove is found; turning twice as wide is not.
 - **Geometry (own, MEASURED on the simulator road mask):** road1's failing corner can be driven by a full-left arc of
   15.6 cm (479 arc centres keep the car point on the road with 8 cm straight before and after). The car fails because
   it enters the U-turn on its inside: before it, the wide entry reaches only 1.4 cm and drops after 0.3 s, since the
@@ -81,6 +94,7 @@ from the repo)
 | 22:20 | `run.py race` prints `decoder threads: N` (car day check of fix 1), test first | - | `tests/world` 338 passed | Yes (40ef807) |
 | 22:25 | Screen (scratch, seeds 1-2): fix 4 + corner turn-in 20/26 cm | road1 21.25 / 21.3 s | road1 19.65-21.45 s, track1 13.3-14.6 s | No: the top-left corner passes again, the U-turn still fails |
 | 22:32 | Code review (agent): 0 high, 2 medium, 3 low. Fixed, tests first: an older OpenCV that raises falls back; a warning when the stream does not use 2 threads; the benchmark stops on missing or empty videos | - | `tests/world` 345 passed | Yes (65d6f98). A partly missing video set is still not caught |
+| 22:50 | After the plan, worst failure: reachability search (Diagnosis), then `src/world/sim/reach.py`, tests first | oracle: with tonight's pilot, track1 needs 1.5x tighter turning | free start: track1 > 3 cm, road1 > 2 cm to the edge; own pose: < 1 cm from 6 s before the exit; road1 not possible from 16.4 s | Yes, as a tool: `reach.py` with 5 tests, the same answers as the scratch script; `tests/world` 350 passed |
 
 Also screened without gain (seed 1, scratch): racing line 0.5/1.0, corner turn-in 20-28 cm, lookahead 12/18/21, S
 anticipation 0.3/0.6, turn gas 50, no wide entry, wide entry 5-6 cm or on right bends, tight slow-down from 0.5,
@@ -109,8 +123,9 @@ anticipation 0.3/0.6, turn gas 50, no wide entry, wide entry 5-6 cm or on right 
    frame in the summary.
 7. The pose-prediction fix (`trial/pose-prediction`): the bug is real, but it gave no simulator gain; A to decide
    whether to try it on the car.
-8. A path planner over the visible road (wide entry and turn-in chosen per corner) is the next pilot step; too big
-   for tonight.
+8. Next pilot step: plan the line from a map of the track, since the failure becomes unavoidable 3-6 s before the
+   corner, beyond what the pilot sees (Diagnosis, Reachability). Open: where the map comes from (the track picture,
+   or a first slow lap). Too big for tonight.
 
 ## Proposed lines for the shared files (B decides)
 - `docs/decisions.md`: "D44: the car stream is opened with 2 FFmpeg decoder threads (`car.py` `DECODE_THREADS`).
@@ -119,7 +134,9 @@ anticipation 0.3/0.6, turn gas 50, no wide entry, wide entry 5-6 cm or on right 
 - `docs/status.md` (B, 2026-12-22): "Night run on `fix/autonomy`: `night_bench` (simulator suites + 22 race videos)
   and baseline; real loop 0.64 s measured from 9 races, about 0.39 s of it from 12 FFmpeg decoder threads: now 2
   (local stream 503 -> 110 ms, MEASURED); pilot changes tried, none kept by the benchmark rule; no clean lap with the
-  measured car on track1/road1 in the simulator (0/5). Not run on the car."
+  measured car on track1/road1 in the simulator (0/5). The failing corners can be driven by the measured car
+  (`reach.py`), but the pilot's line makes them unavoidable 3-6 s ahead; next: a line planned from a track map. Not
+  run on the car."
 - `AI_USAGE.md`: "2026-12-22 | B | Claude Code (night run, agents): benchmark, diagnosis (detection, control, delay),
   decoder-thread fix, rejected pilot trials | reviewed by B: pending".
 - `local/roadmap.md` Now: "Car day: race with the 2-thread stream (`stream_latency` before/after, yaw lag of a new

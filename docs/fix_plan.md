@@ -38,3 +38,11 @@ turn-in, racing line, lookahead 10-21, S anticipation, bigger or two-sided wide 
 simulator's radius ignores throttle), steering bytes beyond 0x40 / 0xC0 (no tighter turn on the car, MEASURED by A,
 2026-12-14). Not tonight: a throttle-dependent turning radius in the simulator (rough data only, and it would change
 the benchmark) and a path planner over the visible road (too big): both are open decisions in the report.
+
+## After the plan (22:50): the worst failure
+The radius is not the hard limit. A search on the simulator road (`src/world/sim/reach.py`) finds a line for the
+measured car past track1's S and U-turn (more than 3 cm to the edge) and past road1's U-turn (more than 2 cm). The
+pilot's line makes the failure unavoidable 3-6 s before the exit, beyond the 20-31 cm it sees (MEASURED, night
+report, Diagnosis). So no more tuning of the reacting rules.
+6. **Next, not tonight:** plan the line from a map of the track. First use `reach.py` to find the line each failing
+   corner needs. The source of the map is an open decision in the report.
