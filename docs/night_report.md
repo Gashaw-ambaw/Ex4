@@ -90,6 +90,9 @@ from the repo)
     with 0.7 s of delay it acts about 0.4-1 s too late. Telling the pilot the true delay (`latency_s` 0.72) does not
     help: it steers a little earlier but still reaches full lock at 3.2 s (Steps, 23:15). This suggests that the pilot
     asks for a strong turn only once the corner is close, as at the U-turns.
+  - To repeat (poses from the seed 1 runs): `python -m src.world.sim.reach track1 9.9 23.4 102.6 30 45 85 99 0
+    --clearance 3` (free start: reachable); the same with `--gate 0 --gate-deg 0 --clearance 1` (own pose: not);
+    `python -m src.world.sim.reach road1 35.0 68.0 156.1 25 45 88 99 0 --gate 0 --gate-deg 0` (not).
   - Check of the tool (`tests/world/test_reach.py`): a stretch the car really drove is found (38 cm path); a car
     turning twice as wide does not get past the track1 U-turn.
 - **Geometry (own, MEASURED on the simulator road mask):** road1's failing corner can be driven by a full-left arc of
