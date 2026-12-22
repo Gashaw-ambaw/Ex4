@@ -46,4 +46,5 @@ track1's S and U-turn (more than 3 cm to the edge) and past road1's U-turn (more
 the margin is below 1 cm about 6 s before the exit, and road1 can no longer be saved 4.9 s before it. The pilot sees
 20-31 cm ahead. So more tuning of the reacting rules is unlikely to help (none of tonight's screens was kept).
 6. **Next, not tonight:** plan the line from a map of the track. `reach.py` tells from which pose a corner can still
-   be passed. The source of the map is an open decision in the report.
+   be passed. The source of the map is an open decision in the report. Hint: in both cases the car enters the bend
+   before the U about 15 degrees late (about 0.45 s at full lock).

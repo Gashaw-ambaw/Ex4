@@ -78,6 +78,13 @@ from the repo)
   - The pilot sees the line up to 20 cm ahead on track1 and 31 cm on road1 (`visible_cm`, simulator, last 6 s before
     the exit). So a rule that reacts only to what it sees is unlikely to set up these corners; the line has to be
     planned further ahead.
+  - What the car lacks is mostly heading, not place. At 8.6 s on track1, being 15 degrees further into the left bend
+    (heading 87.6 instead of 102.6) would keep more than 3 cm. At 15.4 s on road1, being 15 degrees further into the
+    right bend (134.2 instead of 119.2) would keep more than 2 cm. Moving the car up to 3-4 cm across the road changes
+    little. (Scan in scratch; the two cases checked with the `reach.py` command line, gate 0.) So the car turns into
+    the bend before the U about 15 degrees late. At full lock that is about 0.45 s (6.6 degrees per 0.2 s in the same
+    trace), close to the 0.4 s command delay. But road1 still fails with zero delay (Control above), so the delay alone
+    does not explain it.
   - Check of the tool (`tests/world/test_reach.py`): a stretch the car really drove is found (38 cm path); a car
     turning twice as wide does not get past the track1 U-turn.
 - **Geometry (own, MEASURED on the simulator road mask):** road1's failing corner can be driven by a full-left arc of
