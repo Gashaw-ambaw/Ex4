@@ -40,9 +40,10 @@ simulator's radius ignores throttle), steering bytes beyond 0x40 / 0xC0 (no tigh
 the benchmark) and a path planner over the visible road (too big): both are open decisions in the report.
 
 ## After the plan (22:50): the worst failure
-The radius is not the hard limit. A search on the simulator road (`src/world/sim/reach.py`) finds a line for the
-measured car past track1's S and U-turn (more than 3 cm to the edge) and past road1's U-turn (more than 2 cm). The
-pilot's line makes the failure unavoidable 3-6 s before the exit, beyond the 20-31 cm it sees (MEASURED, night
-report, Diagnosis). So no more tuning of the reacting rules.
-6. **Next, not tonight:** plan the line from a map of the track. First use `reach.py` to find the line each failing
-   corner needs. The source of the map is an open decision in the report.
+All numbers here are MEASURED (night report, Diagnosis, Reachability; seed 1; point car, no delay). The radius is not
+the hard limit: a search on the simulator road (`src/world/sim/reach.py`) finds a line for the measured car past
+track1's S and U-turn (more than 3 cm to the edge) and past road1's U-turn (more than 2 cm). On the pilot's own line
+the margin is below 1 cm about 6 s before the exit, and road1 can no longer be saved 4.9 s before it. The pilot sees
+20-31 cm ahead. So more tuning of the reacting rules is unlikely to help (none of tonight's screens was kept).
+6. **Next, not tonight:** plan the line from a map of the track. `reach.py` tells from which pose a corner can still
+   be passed. The source of the map is an open decision in the report.
