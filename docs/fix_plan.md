@@ -48,3 +48,6 @@ the margin is below 1 cm about 6 s before the exit, and road1 can no longer be s
 6. **Next, not tonight:** plan the line from a map of the track. `reach.py` tells from which pose a corner can still
    be passed. The source of the map is an open decision in the report. Hint: in both cases the car enters the bend
    before the U about 15 degrees late (about 0.45 s at full lock; ESTIMATE from two cases).
+7. **Lead from the last screens (23:35, scratch, MEASURED):** `corner_turn_in_cm` 24 with `near_dash_range_cm` 30
+   takes real_track1 from 34 to 41 checkpoints (seed 4 all 12, not clean). It is rejected because road1 leaves 1.6 s
+   earlier at the same checkpoint. Look at road1's U-turn with these settings before trying again.
