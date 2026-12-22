@@ -1,0 +1,61 @@
+# Night report, 2026-12-22 (branch `fix/autonomy`)
+
+Goal: make the pilot (lane detection, steering, control) better, measured by one fixed benchmark.
+Good = a full lap under 60 s with no departure, in 5 of 5 simulator runs, and stable detection on the race videos.
+
+## Assumptions and open decisions (no questions asked tonight)
+1. **First commit.** The only uncommitted files were 42 race videos in `outputs/races/` (809 MB, MEASURED, `git status`).
+   Not committed: `.git` is already 1.9 GB (open item in the roadmap) and a commit on `main` could be pushed by mistake.
+   Nothing else was uncommitted, so `main` at `a6b876e` is the checkpoint. **Open:** commit the videos or not.
+2. **Zones.** The request names the pilot (steering, control, image decoding), so PILOT files are edited on this branch
+   without asking per edit. `src/common/` (frozen contract) is not touched. **Open:** A should review the pilot changes.
+3. **Shared files** (`docs/status.md`, `docs/decisions.md`, `AI_USAGE.md`, `local/roadmap.md`) are not edited tonight;
+   the proposed lines are at the end of this report.
+4. **Benchmark** (fixed before the baseline, not changed after): `python -m src.world.sim.night_bench`.
+   - `real_track1`, `real_road1`: measured car (`--car real`), real pilot, speed 30, `--throttle-max 0xA0`
+     (the car race settings), command delay 400 ms, seeds 1..5. These decide "good".
+   - `slow_track1`: the same on track1 with a picture 0.3 s old (total delay 0.7 s, ESTIMATE). Reported, not required.
+   - `stock_k6`: default car and pilot; regression guard only.
+   - Videos: the 22 real race videos of 2026-12-14 (lecturer track) and 2026-12-19 (track1) through the real-car
+     detector: share of frames with the line, and jumps (path at 80 % height moves > 5 % of the width in one frame,
+     ESTIMATE). The videos include the off-road end of each race, so 100 % is not expected.
+
+## Baseline (MEASURED, `night_bench --label baseline`, commit a6b876e, 2026-12-22 20:47-21:00)
+| Suite | Clean laps | First exit (median) | Checkpoints |
+|---|---|---|---|
+| real_track1 | 0 / 5 | 13.7 s | 6-8 / 12 |
+| real_road1 | 0 / 5 | 21.25 s | 9 / 12 |
+| slow_track1 | 0 / 5 | 4.5 s | 2 / 12 |
+| stock_k6 | 5 / 5 (median lap 39.05 s) | - | 15 / 15 |
+
+Videos (22, 11 476 frames): line found 83.1 %, jumps 0.038 per frame; worst `2026-12-19_b_tg70_r1` 44 %.
+The track1 races of 2026-12-19 are the weakest (62-91 % found, 18-75 jumps each); the lecturer track 74-98 %.
+Note: `slow_track1` leaves at 4.5 s at the first right corner; the real races of 2026-12-19 left at about 4.6 s at the
+same corner (status.md). So a total delay of about 0.7 s reproduces the real failure (MEASURED, simulator, 5 seeds).
+Traces (seed 1): at the exit the wheel is at full lock for 1-2.5 s and the path asks 2-4 times the car's tightest
+curvature (`tight` 2-3.8): on track1 at full right, on road1 at full left; in `slow_track1` the turn starts when the
+car is already in the corner (0.7 s of delay = 11 cm at 16 cm/s).
+
+## Diagnosis (3 agents + own runs; scripts in the session scratch folder, not in the repo)
+- **Detection (a).** Not the cause of the 4.6 s exit: on 5 track1 races the line is found in 98-100 % of frames from
+  frame 20 until it leaves the image at full lock (4.07-4.20 s). The far leg of a corner is chained in 8 of 21 frames
+  (dashes 12-30 cm away rejected as "thin"); `near_dash_range_cm` 30 gives 17 of 21 and turns in up to 4 frames
+  earlier in replay. Colour order (BGR), size and smoothing are fine; detector 40 ms per frame (busy laptop).
+- **Delay (c).** Real steering loop 0.62-0.66 s (median 0.64, 9 races, yaw in the video vs CSV wheel; the method
+  gives 0.40 s on the simulator's 400 ms). Simulator with 0.64 s total: exit at 4.60 s, same corner, 2/12, like the car.
+  OpenCV decodes the stream with 12 FFmpeg threads: 495-499 ms send-to-read on a local live H.264 stream, 106-112 ms
+  with 2 threads (MEASURED, laptop). `slow_track1` (0.7 s) is therefore close to the real car.
+- **Physics (own, oracle).** Seed 1, 400 ms: a car that turns 20 % tighter laps road1 (25.5 s); track1 fails at 1.2x
+  (12.4 s) and laps at 1.5x (21.45 s); 100-250 ms delay with the real radius still fails on both. Existing pilot options
+  (racing line 0.5/1.0, corner turn-in 25, lookahead 12, turn gas 50, no wide entry) give no clean lap (seed 1);
+  predicting the pose from the commands already sent (instead of the current wheel) changes nothing on track1.
+- Tests at the start: 581 passed, 2 timing tests failed under load (known flaky: `test_real_time_budget_on_real_frame`,
+  `test_edge_detection_stays_fast_at_1280x720`) (MEASURED, `pytest -q tests`, 21:10).
+
+## Steps
+| Time | Change | Before | After | Kept? |
+|---|---|---|---|---|
+
+## Still broken
+
+## Proposed lines for the shared files (B decides)
