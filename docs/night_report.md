@@ -88,7 +88,8 @@ from the repo)
   - slow_track1 (0.7 s delay, first corner, seed 1): from the car's own pose it can still pass at 2.8 s (more than
     2 cm) but not at 3.0 s (exit 4.5 s). The pilot sends its first left command at 2.6 s and full lock at 3.2 s, so
     with 0.7 s of delay it acts about 0.4-1 s too late. Telling the pilot the true delay (`latency_s` 0.72) does not
-    help (Steps, 23:15).
+    help: it steers a little earlier but still reaches full lock at 3.2 s (Steps, 23:15). This suggests that the pilot
+    asks for a strong turn only once the corner is close, as at the U-turns.
   - Check of the tool (`tests/world/test_reach.py`): a stretch the car really drove is found (38 cm path); a car
     turning twice as wide does not get past the track1 U-turn.
 - **Geometry (own, MEASURED on the simulator road mask):** road1's failing corner can be driven by a full-left arc of
@@ -109,7 +110,7 @@ from the repo)
 | 22:25 | Screen (scratch, seeds 1-2): fix 4 + corner turn-in 20/26 cm | road1 21.25 / 21.3 s | road1 19.65-21.45 s, track1 13.3-14.6 s | No: the top-left corner passes again, the U-turn still fails |
 | 22:32 | Code review (agent): 0 high, 2 medium, 3 low. Fixed, tests first: an older OpenCV that raises falls back; a warning when the stream does not use 2 threads; the benchmark stops on missing or empty videos | - | `tests/world` 345 passed | Yes (65d6f98). A partly missing video set is still not caught |
 | 22:50 | After the plan, worst failure: reachability search (Diagnosis), then `src/world/sim/reach.py`, tests first | oracle: with tonight's pilot, track1 fails at 1.2x and laps at 1.5x tighter turning | free start: track1 > 3 cm, road1 > 2 cm to the edge; own pose: < 1 cm from 6 s before the exit; road1 not possible from 16.4 s | Yes, as a tool: `reach.py` with 5 tests; `tests/world` 350 passed |
-| 23:15 | Screen (scratch, seeds 1-5): `latency_s` 0.42 -> 0.72 on slow_track1 (the pilot told the true 0.7 s delay) | 4.5 s, 2/12 (same as the bench) | 4.6 s, 2/12 | No gain (the timing of its commands was not checked) |
+| 23:15 | Screen (scratch, seeds 1-5): `latency_s` 0.42 -> 0.72 on slow_track1 (the pilot told the true 0.7 s delay) | 4.5 s, 2/12 (same as the bench) | 4.6 s, 2/12 | No gain: it steers a little from 2.0 s (wheel 36, straight is 50) but reaches full lock at 3.2 s, as with 0.42 (trace, seed 1) |
 
 Also screened without gain (seed 1, scratch): racing line 0.5/1.0, corner turn-in 20-28 cm, lookahead 12/18/21, S
 anticipation 0.3/0.6, turn gas 50, no wide entry, wide entry 5-6 cm or on right bends, tight slow-down from 0.5,
