@@ -25,7 +25,7 @@ benchmark, commit if it is better, revert if not. Reviewed in 3 rounds by an age
 2. **Tried, not kept:** pose prediction at full lock with the turn loss 0.45 (2a), and from the commands sent in the
    last `latency_s` (2b), tests first. The unit test expects about 18 degrees for steady full right at 30 % over
    0.42 s, not 33: the pilot's 17.7 cm/s x (1 - 0.45) = 9.7 cm/s. 2a: no suite better; 2b: road1 leaves 4.45 s
-   earlier. Code on the local branch `trial/pose-prediction`. The turn loss is 0.20 from 0x96 up, so 0.45 is right
+   earlier. Code on the local branch `trial/pose-prediction`. The turn loss is 0.20 from 0x96 up (MEASURED, `measured_car.py`), so 0.45 is right
    only at 0x93.
 3. **Tried, not kept:** `near_dash_range_cm` 12 -> 30: real_track1 checkpoints 34 -> 35, inside the spread of 2.
 4. **Tried, not kept (screen):** the left-bend wide entry held until the car turns in (the worst failure, road1's
@@ -47,4 +47,4 @@ the margin is below 1 cm about 6 s before the exit, and road1 can no longer be s
 20-31 cm ahead. So more tuning of the reacting rules is unlikely to help (none of tonight's screens was kept).
 6. **Next, not tonight:** plan the line from a map of the track. `reach.py` tells from which pose a corner can still
    be passed. The source of the map is an open decision in the report. Hint: in both cases the car enters the bend
-   before the U about 15 degrees late (about 0.45 s at full lock).
+   before the U about 15 degrees late (about 0.45 s at full lock; ESTIMATE from two cases).
