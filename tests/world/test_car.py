@@ -369,6 +369,42 @@ def test_source_raises_when_neither_open_works(monkeypatch):
     assert opener.calls == [FFMPEG_2_THREADS, ("rtsp://car",)]
 
 
+@pytest.mark.parametrize("error", [TypeError, AttributeError, cv2.error])
+def test_source_falls_back_to_the_plain_open_when_the_ffmpeg_open_raises(monkeypatch, error):
+    # An older OpenCV may raise on the parameter list instead of giving a closed capture: the race must still start.
+    opener = OpenerSpy([None, True], threads=0.0)  # entry 0 is never used: that call raises below
+
+    def old_opencv(*args):
+        if len(args) == 3:
+            opener.calls.append(args)
+            raise error("this OpenCV takes no parameter list")
+        return opener(*args)
+
+    monkeypatch.setattr(car.cv2, "VideoCapture", old_opencv)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    source.close()
+    assert opener.calls == [FFMPEG_2_THREADS, ("rtsp://car",)]
+
+
+def test_source_opens_on_an_opencv_without_the_thread_property(monkeypatch):
+    # An OpenCV older than CAP_PROP_N_THREADS raises AttributeError wherever the name is used: in the open and in the count.
+    monkeypatch.delattr(car.cv2, "CAP_PROP_N_THREADS")
+    calls = []
+
+    def old_opencv(*args):
+        calls.append(args)
+        capture = FakeCapture(0, fps=25.0)
+        capture.isOpened = lambda: True
+        capture.set = lambda prop, value: False
+        return capture
+
+    monkeypatch.setattr(car.cv2, "VideoCapture", old_opencv)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    source.close()
+    assert calls == [("rtsp://car",)]  # the open with the thread parameter cannot even be written
+    assert source.decode_threads is None
+
+
 def test_a_capture_given_by_the_caller_has_no_decode_thread_count():
     source = CarFrameSource(capture=FakeCapture(0), timeout_s=0.2)
     source.close()

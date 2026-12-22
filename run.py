@@ -340,7 +340,11 @@ def run_race_cmd(args: argparse.Namespace) -> int:
             print(f"stream backend: {source.backend}; {car.ffmpeg_options_note()}")
             # car.DECODE_THREADS cut the stream delay, so show that they are in effect. getattr: a fake source may not have it.
             threads = getattr(source, "decode_threads", None)  # None = OpenCV does not report it
-            print(f"decoder threads: {'unknown' if threads is None else threads}")
+            note = "unknown" if threads is None else str(threads)
+            if threads is not None and threads != car.DECODE_THREADS:
+                # MEASURED 2026-12-22 (see car.DECODE_THREADS): 12 threads about 0.4 s slower than 2; other counts not measured.
+                note += f" (expected {car.DECODE_THREADS}: the stream may be about 0.4 s slower)"
+            print(f"decoder threads: {note}")
         # A video file: its own rate. The real stream reports 30, but the camera really sends about 26 (MEASURED), so the videos
         # use car.CAR_STREAM_FPS to play at real speed. The summary line at the end shows the rate of the race itself.
         fps = source.fps if args.video else car.CAR_STREAM_FPS

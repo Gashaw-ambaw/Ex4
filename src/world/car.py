@@ -201,15 +201,19 @@ class CarFrameSource(FrameSource):
         self.pace_fps = pace_fps
         self.decode_threads: int | None = None  # decoder threads in use, if OpenCV reports them (only for a stream opened here)
         if capture is None:
-            capture = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, DECODE_THREADS])
-            if not capture.isOpened():  # another backend, or an OpenCV that refuses the parameter: OpenCV's plain open
+            try:
+                capture = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, DECODE_THREADS])
+            except (TypeError, AttributeError, cv2.error):  # an older OpenCV may raise here instead of giving a closed capture
+                capture = None
+            if capture is None or not capture.isOpened():  # another backend, or an OpenCV that refuses the parameter: OpenCV's plain open
                 capture = cv2.VideoCapture(url)
             if not capture.isOpened():
                 raise ConnectionError(f"cannot open the car video {url} (is the laptop on the car WiFi?)")
             # Lecturer's line. MEASURED 2026-12-19 on a video file: the FFMPEG backend answers False, so it does nothing;
             # the reader thread below already keeps only the newest frame.
             capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-            threads = capture.get(cv2.CAP_PROP_N_THREADS)  # read before the reader thread starts (see self.fps below)
+            # Read before the reader thread starts (see self.fps below). hasattr: an older OpenCV has no such property.
+            threads = capture.get(cv2.CAP_PROP_N_THREADS) if hasattr(cv2, "CAP_PROP_N_THREADS") else 0
             self.decode_threads = int(threads) if threads >= 1 else None  # 0 or less: the backend does not report it
         self.capture = capture
         # Which OpenCV backend opened the stream (FFMPEG is expected); run.py prints it on car day.

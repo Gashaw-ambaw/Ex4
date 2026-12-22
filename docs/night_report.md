@@ -20,6 +20,15 @@ Good = a full lap under 60 s with no departure, in 5 of 5 simulator runs, and st
      detector: share of frames with the line, and jumps (path at 80 % height moves > 5 % of the width in one frame,
      ESTIMATE). The videos include the off-road end of each race, so 100 % is not expected.
 
+## Result in short
+- **Not reached:** no clean lap with the measured car in the simulator (real_track1, real_road1, slow_track1: 0/5,
+  as at the start). Every pilot change tried was rejected by the keep rule (numbers in Steps).
+- **Kept:** the benchmark itself; the car stream decoded with 2 FFmpeg threads (send-to-read 503 -> 110 ms on a local
+  live stream), which removes about 0.39 s of the measured 0.64 s real loop; `run.py race` shows the thread count.
+- **Why no lap:** the measured car turns too wide for the bends it meets badly placed (road1's left U-turn after a
+  right bend, track1's S); its camera sees about 20-25 cm, too little to plan the approach; simple line shifts move
+  the failure to another corner. With 0.7 s of delay it leaves at the first corner whatever the pilot does.
+
 ## Baseline (MEASURED, `night_bench --label baseline`, commit a6b876e, 2026-12-22 20:47-21:00)
 | Suite | Clean laps | First exit (median) | Checkpoints |
 |---|---|---|---|
@@ -69,6 +78,10 @@ car is already in the corner (0.7 s of delay = 11 cm at 16 cm/s).
 | 21:55 | Fix 3 trial: `near_dash_range_cm` 12 -> 30 (`REAL_CAR_DETECTOR`) | track1 0/5, checkpoints 34, exit 13.7 s; road1 0/5, 45, 21.25 s; slow 0/5, 10, 4.5 s; videos found 83.12 %, jumps 0.0380/frame | track1 0/5, 35, 14.5 s; road1 0/5, 45, 21.3 s; slow 0/5, 10, 4.5 s; videos 83.35 %, 0.0366/frame | No: +1 checkpoint is inside the seed spread (2); reverted |
 | 22:05 | Fix 2a: pose prediction at full lock with the turn loss 0.45 (`predict_turn_loss`, 6 tests first) | as above; stock_k6 5/5, 39.05 s | track1 0/5, 34, 14.75 s; road1 0/5, 45, 21.6 s; slow 0/5, 10, 4.5 s; stock_k6 5/5, 39.05 s | No: no suite better beyond the spread |
 | 22:09 | Fix 2b: pose prediction from the commands sent in the last 0.42 s (`predict_from_commands`) | as above | track1 0/5, 34, 13.35 s; road1 0/5, 45, **16.8 s**; slow 0/5, 10, 4.65 s | No: road1 leaves 4.45 s earlier. Code of 2a/2b parked on the local branch `trial/pose-prediction` (f487fbd), not on this branch |
+| 22:25 | Screen (scratch, seeds 1-2): wide entry held until turn-in + corner turn-in 20/26 cm (also both sides, corner 30 degrees) | track1 14.55 / 13.2 s; road1 21.25 / 21.3 s | track1 13.3-14.6 s, 6-7/12; road1 19.65-21.45 s, 9/12 | No: the top-left corner is passed again, the U-turn still fails |
+| 22:25 | Code review (agent) of tonight's code: 0 high, 2 medium (a silent fallback to 12 threads; decoder headroom under race load), 3 low (older OpenCV raises instead of failing the open; `jump_rate` per pair in rows but per frame in the summary; a missing video gives a silent empty result) | - | fixes for the silent fallback, the older OpenCV and the missing videos in progress; headroom and `jump_rate` go to the open items | - |
+| 22:20 | `run.py race` prints `decoder threads: N` after the backend line (car day check of fix 1), test first | - | `tests/world` 338 passed | Yes |
+| 22:19 | Information only (scratch): stop for 0.8-1.2 s when a turn appears ahead, so the old picture catches up | slow_track1 exits 4.5 s, 2/12; track1 14.55 s, 8/12 | slow_track1 6.6-9.3 s, still 2/12; track1 28-35 s, 6-7/12 | No: later only by the time stopped, no corner more |
 | 22:15 | Fix 4 screen (scratch patch, seeds 1-2): wide entry held until the car turns into the left bend | track1 exits 14.55 / 13.2 s; road1 21.25 / 21.3 s | track1 14.2 / 14.55 s; road1 **9.85 / 9.8 s** (top-left corner: held wide, the 15.6 cm arc runs off the outer edge); both sides: track1 15.05 / 15.05, road1 9.85 / 9.9 | No: not implemented. Also screened, no gain (seed 1): lookahead 18/21, S anticipation 0.3/0.6, wide entry 2-6 cm on right bends, wide entry 5-6 cm, tight slow-down from 0.5, latency 0.75/1.0 with and without corner turn-in |
 
 ## Still broken
@@ -85,7 +98,23 @@ car is already in the corner (0.7 s of delay = 11 cm at 16 cm/s).
 3. Film full-lock circles per throttle byte (0x93, 0x96, 0x9A) and decide whether the simulator should model a
    turning radius that depends on throttle (today it does not, so `--turn-gas` cannot help in the simulator).
 4. The real road width of the lecturer's track (road1 uses 9.7 cm, ESTIMATE from a photo).
-5. The pose-prediction fix (local branch `trial/pose-prediction`): the bug is real (the prediction drives 2x too far
+5. Decoder headroom: 1 thread could not keep up on this laptop; check 2 threads while a race runs (pilot + 2 video
+   writers) before car day.
+6. Benchmark detail for later (not changed tonight): the video `jump_rate` is per pair of frames in each row but per
+   frame in the summary; a more found line raises the per-frame number.
+7. The pose-prediction fix (local branch `trial/pose-prediction`): the bug is real (the prediction drives 2x too far
    at full lock), but it gave no simulator gain; A to decide whether to try it on the car.
 
 ## Proposed lines for the shared files (B decides)
+- `docs/decisions.md`: "D44: the car stream is opened with 2 FFmpeg decoder threads (`car.py` `DECODE_THREADS`).
+  Why: OpenCV's default (12 threads here) added about 0.39 s of delay; 2 threads: send-to-read 110 ms instead of
+  503 ms on a local live H.264 stream (MEASURED 2026-12-22); 1 thread could not keep up."
+- `docs/status.md` (B row, 2026-12-22): "Night run on `fix/autonomy`: night benchmark (`night_bench`, simulator suites
+  + 22 race videos) and baseline; real loop delay 0.64 s measured from 9 races (yaw vs CSV wheel), 0.39 s of it from
+  12 FFmpeg decoder threads: now 2 (local stream 503 -> 110 ms, MEASURED); pilot changes tried (pose prediction,
+  near dash 30, wide entry held, others), none kept by the benchmark rule; no clean lap with the measured car on
+  track1/road1 in the simulator (0/5). Not run on the car."
+- `AI_USAGE.md`: "2026-12-22 | B | Claude Code (night run, agents): benchmark, diagnosis (detection, control, delay),
+  decoder-thread fix, rejected pilot trials | reviewed by B: pending".
+- `local/roadmap.md` Now: "Car day: race with the 2-thread stream (`stream_latency` before/after, yaw lag of a new
+  race), then set `latency_s` and the simulator delay; full-lock circles per throttle byte."

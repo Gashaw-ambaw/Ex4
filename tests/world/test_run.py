@@ -700,6 +700,7 @@ def test_race_prints_the_backend_and_the_ffmpeg_options_in_effect(tmp_path, monk
 
 @pytest.mark.parametrize("attrs, line", [
     ({"decode_threads": 2}, "decoder threads: 2"),
+    ({"decode_threads": 12}, "decoder threads: 12 (expected 2: the stream may be about 0.4 s slower)"),  # OpenCV's default
     ({"decode_threads": None}, "decoder threads: unknown"),  # OpenCV does not report it
     ({}, "decoder threads: unknown"),  # a source without the attribute (like FakeStream) must still work
 ])

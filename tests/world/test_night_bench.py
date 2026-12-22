@@ -1,4 +1,6 @@
 # Tests for the night benchmark summaries (src/world/sim/night_bench.py): the numbers it ranks a pilot by.
+import pytest
+
 from src.world.sim import night_bench as nb
 
 
@@ -32,3 +34,21 @@ def test_suites_are_the_fixed_benchmark():
     assert nb.SEEDS == (1, 2, 3, 4, 5)
     assert nb.SUITES["real_track1"] == ("track1", "real", 0.0)
     assert nb.RACE_SPEED == 30 and nb.RACE_THROTTLE_MAX == 0xA0
+
+
+def test_a_video_without_frames_stops_the_benchmark(tmp_path):
+    # A broken or empty file would add 0 frames and hide that the video set changed.
+    bad = tmp_path / "broken_original.mp4"
+    bad.write_bytes(b"not a video")
+    with pytest.raises(SystemExit) as stop:
+        nb.replay_video(str(bad))
+    assert str(bad) in str(stop.value)
+
+
+def test_no_race_videos_stops_the_benchmark(tmp_path, monkeypatch):
+    # --videos yes with no files must not end in an empty video result.
+    monkeypatch.chdir(tmp_path)  # anything main writes stays in tmp_path
+    monkeypatch.setattr(nb, "RACES", tmp_path)
+    with pytest.raises(SystemExit) as stop:
+        nb.main(["--suites", "none", "--videos", "yes"])
+    assert str(tmp_path) in str(stop.value)

@@ -92,6 +92,8 @@ def replay_video(path: str) -> dict:
             jumps += abs(x - last_x) > JUMP_FRACTION * w
         last_x = x
     cap.release()
+    if frames == 0:  # a missing, empty or broken file would add nothing and hide that the video set changed
+        raise SystemExit(f"no frames in {path}: the file is missing, empty or not a video")
     return {"video": Path(path).name, "frames": frames, "found": found / max(1, frames), "jumps": jumps,
             "jump_rate": jumps / max(1, pairs)}
 
@@ -122,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     suites = [] if args.suites == "none" else args.suites.split(",")
     videos = sorted(str(p) for g in VIDEO_GLOBS for p in RACES.glob(g)) if args.videos == "yes" else []
+    if args.videos == "yes" and not videos:  # an empty video result would look like a run with nothing wrong
+        raise SystemExit(f"no race videos in {RACES} (looked for {', '.join(VIDEO_GLOBS)}); use --videos no to skip them")
     start = time.time()
     with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
         sim_jobs = {s: [pool.submit(run_sim, s, seed) for seed in SEEDS] for s in suites}
