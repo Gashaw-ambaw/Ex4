@@ -715,3 +715,56 @@ def test_race_prints_the_decoder_threads_in_effect(attrs, line, tmp_path, monkey
     spy_race(monkeypatch)
     run.main(["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
     assert line in capsys.readouterr().out.splitlines()
+
+
+# --- trial pilots (experiment, src/pilot/trial/) ---
+
+def trial_args(pilot, speed="56", tmax="0xA0", *extra):
+    return ["race", "--source", "car", "--pilot", pilot, "--speed", speed, "--throttle-max", tmax, *extra]
+
+
+@pytest.mark.parametrize("kind,name", [("trial", "TrialPilot"), ("trial-eyes", "TrialEyesPilot")])
+def test_race_car_builds_the_trial_pilot_with_the_car_camera(tmp_path, monkeypatch, kind, name):
+    from src.world import car
+
+    video = tmp_path / "v.mp4"
+    write_video(video, 12)
+    seen = spy_race(monkeypatch)
+    run.main(trial_args(kind, "56", "0xA0", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)))
+    assert type(seen["pilot"]).__name__ == name
+    assert seen["pilot"].detector.camera.pitch_deg == car.CAR_CAMERA_PITCH_DEG
+
+
+@pytest.mark.parametrize("args", [
+    trial_args("trial", "56", "0x96"),          # its speeds are bytes of --throttle-max 0xA0
+    trial_args("trial", "40"),                  # the cap would cut the speed it needs in turns
+    trial_args("trial", "56", "0xA0", "--turn-gas", "60"),
+    trial_args("trial", "56", "0xA0", "--dead-zone", "5"),
+    trial_args("trial-eyes", "30", "0x96"),     # our controller: same rules as --pilot real
+    trial_args("trial-eyes", "20"),
+], ids=["throttle-max", "slow", "turn-gas", "dead-zone", "eyes-throttle-max", "eyes-slow"])
+def test_race_car_refuses_wrong_trial_settings(args):
+    with pytest.raises(SystemExit):
+        run.parse_args(args)
+
+
+def test_race_car_default_name_says_the_trial_pilot():
+    assert run.parse_args(trial_args("trial")).name == "car_s56_tmA0_trial"
+    assert run.parse_args(trial_args("trial-eyes", "30")).name == "car_s30_tmA0_trialeyes"
+
+
+def test_sim_accepts_the_trial_pilot_with_the_stock_car():
+    args = run.parse_args(["sim", "--pilot", "trial"])
+    pilot = run.sim_pilot(args)
+    assert type(pilot).__name__ == "TrialPilot" and pilot.detector.camera.pitch_deg == -0.7
+
+
+@pytest.mark.parametrize("args", [
+    trial_args("trial-eyes", "30", "0xA0", "--turn-gas", "60"),
+    trial_args("trial-eyes", "30", "0xA0", "--dead-zone", "5"),
+    ["sim", "--pilot", "trial", "--turn-gas", "60"],
+    ["sim", "--pilot", "trial-eyes", "--dead-zone", "5"],
+], ids=["car-eyes-gas", "car-eyes-dz", "sim-trial-gas", "sim-eyes-dz"])
+def test_options_a_trial_pilot_would_ignore_are_refused(args):
+    with pytest.raises(SystemExit):
+        run.parse_args(args)
