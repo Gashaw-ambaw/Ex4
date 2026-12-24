@@ -78,7 +78,8 @@ def beam_search(nodes: list[Node], spacing: float, prev: list[Node] | None, conf
                     continue
                 cost = abs(step / spacing - 1.0) if step <= 1.7 * spacing else abs(step / spacing - 2.0) + 1.0
                 # The CHANGE of the turn is penalised, not the turn: a bend of constant radius costs nothing.
-                cost += (math.remainder(new_turn - turn, 2 * math.pi) / math.radians(25)) ** 2 if len(chain) > 1 else 0.0
+                # 40 deg: the tight U-turn bends 30-36 deg per dash (ESTIMATE); at 25 a straight piece of the border won.
+                cost += (math.remainder(new_turn - turn, 2 * math.pi) / math.radians(40)) ** 2 if len(chain) > 1 else 0.0
                 cost += off_prev((f, r))
                 grown.append((score + 2.0 - cost, chain + [j], angle, new_turn))
         if not grown:

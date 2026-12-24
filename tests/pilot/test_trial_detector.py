@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from src.pilot.trial.lab_detector import LabConfig, LabDetector
+from src.pilot.trial.lab_detector import LabConfig, LabDetector, beam_search
 from tests.pilot.trial_helpers import CAM, SPACING, bend, floor_image, straight
 
 
@@ -128,3 +128,24 @@ def test_a_line_far_from_the_one_followed_is_not_taken_at_once():
     other = floor_image(straight(right=10.0, first=8.0))
     assert not d.detect(other).found
     assert any(d.detect(other).found for _ in range(12))  # it stays: then it is the line
+
+
+# Blob positions (forward, right cm) from the car video 2026-12-24_eyes_rev, tight U-turn: MEASURED by replay.
+# `dashes` = the real dashes, near to far; the other blobs are mostly pieces of the far road border.
+U_TURN = {
+    "f184": dict(dashes=[(7.5, -1.5), (11.6, 0.6), (12.8, 4.5), (12.6, 7.8)],
+                 others=[(16.5, -3.4), (17.2, -1.4), (17.6, 5.7), (17.7, 1.9)],
+                 prev=[(8.8, -0.7), (12.5, 1.6), (13.4, 5.5), (13.1, 8.8)]),
+    "f186": dict(dashes=[(5.6, -2.3), (9.9, -0.5), (11.7, 3.4), (11.9, 6.7)],
+                 others=[(15.0, -3.9), (15.7, -2.3), (16.0, 10.4), (16.3, -0.4), (16.7, 1.3), (17.0, 3.4), (17.0, 5.8)],
+                 prev=[(7.5, -1.5), (11.6, 0.6), (12.8, 4.5), (12.6, 7.8)]),
+}
+
+
+@pytest.mark.parametrize("spacing", [4.07, 5.36], ids=["measured spacing", "calibrated too large"])
+@pytest.mark.parametrize("frame", list(U_TURN))
+def test_tight_u_turn_is_not_left_for_the_road_border(frame, spacing):
+    case = U_TURN[frame]
+    nodes = case["dashes"] + case["others"]
+    chain = beam_search(nodes, spacing, case["prev"], LabConfig())
+    assert [nodes[i] for i in chain[:4]] == case["dashes"]
