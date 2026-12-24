@@ -38,7 +38,8 @@ Four small interfaces connect the parts: `FrameSource`, `Pilot`, `CommandSink` a
 ## Data
 - A `Frame` goes in, a `PilotOutput` (command, yellow-line path, line found) comes out.
 - Every tunable value is in one parameter object (NFR-05, D3).
-- Per race: a CSV in `outputs/races/` and two videos shared by Drive link (D22).
+- Per race: a folder in `outputs/races/` with the race CSV, a telemetry CSV, a meta JSON and two videos shared by
+  Drive link (D22). `src/world/race_log.py` writes the telemetry and the meta file; an error there never stops a race.
 
 ## Deployment
 Everything runs on the laptop, on macOS or Windows. The car only has the camera and the motor, reached over its WiFi. The phone opens a web page served by the laptop (how it connects: SRS Appendix B, item 2).

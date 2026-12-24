@@ -24,14 +24,14 @@ def test_sim_subcommand_writes_the_demo_video_and_returns_the_score(tmp_path, ca
 def test_race_subcommand_writes_original_and_overlay_videos(tmp_path, capsys):
     frames = run.main(["race", "--source", "sim", "--max-frames", "3", "--name", "t", "--out", str(tmp_path)])
     assert frames == 3
-    assert len(list(tmp_path.glob("*_t_original.mp4"))) == 1 and len(list(tmp_path.glob("*_t_overlay.mp4"))) == 1
+    assert len(list(tmp_path.glob("*/*_t_original.mp4"))) == 1 and len(list(tmp_path.glob("*/*_t_overlay.mp4"))) == 1
     assert "original" in capsys.readouterr().out
 
 
 def test_race_writes_the_csv_with_one_row_per_frame(tmp_path):
     # A's CSV sink (D22, FR-13): <date>_<name>.csv next to the two videos, one row per frame of the original video.
     frames = run.main(["race", "--source", "sim", "--max-frames", "3", "--name", "t", "--out", str(tmp_path)])
-    files = list(tmp_path.glob("*_t.csv"))
+    files = list(tmp_path.glob("*/*_t.csv"))
     assert len(files) == 1
     lines = files[0].read_text(encoding="utf-8").splitlines()
     assert lines[0] == "time,frame,wheel,speed"
@@ -87,8 +87,8 @@ def test_race_on_the_car_path_with_a_video_file_and_a_local_receiver(tmp_path):
     throttles = [p[10] for p in packets[:-10]]
     assert throttles and all(t == 0x80 or 0x8E <= t <= 0x96 for t in throttles)  # never above THROTTLE_MAX
     assert packets[-10:] == [car.packet_from_bytes(0x80, 0x80)] * 10  # the race always ends with the STOP burst
-    assert len(list(out.glob("*_t_original.mp4"))) == 1 and len(list(out.glob("*_t_overlay.mp4"))) == 1
-    assert len(list(out.glob("*_t.csv"))) == 1  # the car race writes the CSV too
+    assert len(list(out.glob("*/*_t_original.mp4"))) == 1 and len(list(out.glob("*/*_t_overlay.mp4"))) == 1
+    assert len(list(out.glob("*/*_t.csv"))) == 1  # the car race writes the CSV too
 
 
 def test_race_car_default_name_has_speed():
@@ -390,7 +390,7 @@ def test_ctrl_c_in_a_car_race_still_prints_the_summary_without_a_stack_trace(tmp
     out = capsys.readouterr().out
     assert frames == 4 and "race stopped by Ctrl+C" in out
     assert "recorder: processed 4" in out  # the summary is the reason for this test: it was missing after Ctrl+C
-    assert len(list(tmp_path.glob("*_c_original.mp4"))) == 1
+    assert len(list(tmp_path.glob("*/*_c_original.mp4"))) == 1
 
 
 class FakeCarSink:

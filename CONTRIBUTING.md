@@ -45,7 +45,7 @@ position known by the simulator), so nobody waits for the other.
 - `run.py` is the single entry point for the simulator, a recorded video and the real car.
 - Every race produces three outputs:
   - the original video and the overlay video → shared through the Drive link in the README (never in git);
-  - a CSV with `time, frame, wheel, speed` at the original frame rate → `outputs/races/<date>_<name>.csv`, committed.
+  - a CSV with `time, frame, wheel, speed` at the original frame rate → `outputs/races/<date>_<name>/<date>_<name>.csv`, committed (with the folder's telemetry CSV and meta JSON).
 - The class demo is run together; both of us must be able to start it from a fresh clone using the README alone.
 
 ## 4. Daily git routine
@@ -66,7 +66,7 @@ git push            # after each step that works
 
 - **Videos and recordings** (`data/`, `*.mp4`…): too large. Download the FPV videos from the Drive links in the
   README into `data/videos/`. Race videos are shared through a Drive link in the README.
-- **Other outputs**: everything in `outputs/` stays local, except the race CSVs in `outputs/races/`.
+- **Other outputs**: everything in `outputs/` stays local, except the race CSV and JSON files in `outputs/races/`.
 - **Secrets**: `.env` (use `.env.example` for the variable names).
 - **Personal data**: names, student IDs, e-mail addresses in files.
 - Personal tool settings and notes (editor or AI-assistant configuration, `local/`).

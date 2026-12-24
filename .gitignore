@@ -241,6 +241,11 @@ outputs/races/*
 !outputs/races/*.csv
 # Race videos (original + overlay) are kept in the repo
 !outputs/races/*.mp4
+# One folder per race (D22): only its CSV and JSON files go in, never its videos
+!outputs/races/*/
+outputs/races/*/*
+!outputs/races/*/*.csv
+!outputs/races/*/*.json
 
 # --- Secrets (.env itself is ignored above) ---
 .env.*

@@ -51,9 +51,9 @@ Work on branch `fix/autonomy`: the 2 decoder threads (`car.py` `DECODE_THREADS`)
 - [ ] Note each race's last line (camera rate, skipped frames): the decoder's headroom in a full race is not known yet.
 - [ ] These settings are the night benchmark's (no `--turn-gas`). To compare with a 2026-12-19 race, repeat its
       `--speed` and `--turn-gas` (in the file name: `tg50` = turn gas 50, `s26` = speed 26).
-- [ ] Film each race from above; write down where the car leaves. Keep the videos and the CSV (`outputs/races/`).
+- [ ] Film each race from above; write down where the car leaves. Keep the race folders (`outputs/races/`).
 - [ ] **Whole loop delay**, from the races:
-      `python -m src.world.loop_lag outputs/races/<date>_d1.csv outputs/races/<date>_d2.csv outputs/races/<date>_d3.csv`
+      `python -m src.world.loop_lag outputs/races/<date>_d1/<date>_d1.csv outputs/races/<date>_d2/<date>_d2.csv outputs/races/<date>_d3/<date>_d3.csv`
       Before: median 0.64 s (MEASURED 2026-12-22, 9 races of 2026-12-19).
 
 **Full-lock circles** (on the floor, filmed from above)

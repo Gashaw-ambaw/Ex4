@@ -204,6 +204,7 @@ up to 90 s. Track sizes are ESTIMATE.
 - **Files** in `outputs/races/`:
   - the videos (`<date>_<run>_original.mp4`, `_overlay.mp4`) are git-ignored (to be shared on Drive);
   - the CSVs are committed: essai5 and essai6 were recorded live;
+  - from 2026-12-24 each race has its own folder `<date>_<run>/` (D22), with a telemetry CSV and a meta JSON;
   - the CSVs for essai1-4 are reconstructed from the overlay video (see note below).
 - Throttle range = the bytes mapped to 0-100 % (`THROTTLE_MIN_MOVE` / `THROTTLE_MAX` in `src/world/car.py`, see
   [car day](world/car_day.md) step 5). Camera pitch in degrees, used by the car pilot. "-" = not recorded.

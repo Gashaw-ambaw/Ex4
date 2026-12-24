@@ -45,6 +45,10 @@ Why: gives "real time" a number we can test.
 Per race: a CSV in `outputs/races/<date>_<name>.csv` (committed to git) and the original and overlay videos
 (shared by Drive link, never in git). PILOT writes the CSV, WORLD records the videos.
 Why: the assignment asks for all three; videos are too large for git.
+Update 2026-12-24: each race has its own folder `outputs/races/<date>_<name>/` (a repeated name gets `_2`), with
+two more files: `_telemetry.csv` (one row per processed frame: pilot state, commands, loop times) and `_meta.json`
+(options, git commit, times, end reason). The CSV and JSON files are committed. Earlier races stay where they are.
+Why: to see afterwards what the pilot decided and with which settings, and no race overwrites another.
 
 ## D27 — Folder layout by zone
 `src/common/` (the contract), `src/pilot/`, `src/world/` (the simulator inside `src/world/sim/`). `tests/` and `docs/`

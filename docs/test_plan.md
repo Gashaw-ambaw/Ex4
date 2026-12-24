@@ -51,6 +51,8 @@ Columns: **Verifies** = SRS id; **Status** = *Written* (a pytest test exists; la
 | TC-22 | NFR-07 | System | compare simulator and real video | reserved | Gap: no measure yet (B.3) |
 | TC-23 | NFR-08 | Acceptance | a non-programmer installs and runs from the README, on macOS and Windows | it runs without help | Planned: README Setup and Usage are written; not yet tried by a non-programmer or on macOS |
 | TC-24 | FR-16 | Acceptance | open the phone page; press Start, Stop, emergency stop; set maximum speed | live overlay with wheel and speed; the app never steers | Blocked by B.2 (how the phone connects) |
+| TC-25 | D22 | System | do a race, then the same name again | a new folder each time (`_2`), with the two videos, the race CSV, a telemetry CSV (one row per processed frame) and a meta JSON with the end reason | Passed in the simulator and a video dry run (2026-12-24), not yet on the car. Written: `test_race_log.py` |
+| TC-26 | D22 | Unit | make the telemetry or meta writing fail | one message; the race goes on | Passed (2026-12-24). Written: `test_race_log.py` |
 
 ## 3 Traceability
 
@@ -58,7 +60,7 @@ The SRS columns Source and Test are the traceability matrix ([SRS](srs.md) secti
 
 | Use case | Test cases |
 |---|---|
-| UC-1 Run a race | TC-01 to TC-08, TC-11 to TC-13, TC-16 to TC-19 |
+| UC-1 Run a race | TC-01 to TC-08, TC-11 to TC-13, TC-16 to TC-19, TC-25, TC-26 |
 | UC-2 Watch and stop from the phone | TC-24 |
 | UC-3 Run in the simulator | TC-10, TC-15, TC-22 |
 | UC-4 Overlay on a recorded video | TC-01, TC-03 to TC-05, TC-07 to TC-09 |

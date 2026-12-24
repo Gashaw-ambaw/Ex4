@@ -1,6 +1,7 @@
 """The single entry point of the project (D28): `sim` records a simulator demo, `race` records a race (D22).
 Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outputs/sim/demo_s15_seed1.mp4] [SIM]
        python run.py race --source sim [--speed 15] [--seed 1] [--max-frames 1200] [--name ...] [--out outputs/races] [SIM]
+       Each race gets its own folder <out>/<date>_<name>/ (videos, race CSV, telemetry CSV, meta JSON).
        SIM = [--track k6] [--car stock|real] [--delay-ms ms] [--turn-loss 0..1] [--throttle-max 0x96 (--car real)]
              [--pilot default|real|trial-eyes|trial] [--turn-gas %] [--dead-zone 5]  (--dead-zone = the pilot's, as on the car)
        python run.py race --source car [--speed 100] [--pilot default|real] [--turn-gas 60] [--dead-zone 5] [--throttle-max 0x96] [--frame-timeout 1.0] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
@@ -185,7 +186,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--max-frames", type=int, default=None,
                       help="stop after this many frames (default: sim 1200 = 60 s; the car always stops after 60 s)")
     race.add_argument("--name", default=None, help="race name in the file names (default <source>_s<speed>_seed<seed>)")
-    race.add_argument("--out", type=Path, default=RACE_OUT, help="output folder (default outputs/races)")
+    race.add_argument("--out", type=Path, default=RACE_OUT, help="output folder (default outputs/races); each race gets a sub-folder")
     # Car only. Defaults (None) = the lecturer's values in src/world/car.py.
     race.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
     race.add_argument("--car-port", type=port_arg, default=None, help="car UDP control port (default 23458)")
@@ -345,7 +346,9 @@ def run_race_cmd(args: argparse.Namespace) -> int:
     """Run one race and record it (D22). Returns the number of frames the pilot processed."""
     # Imported here, like in run_sim, so `--help` stays fast.
     from src.world.race import RaceRecorder, run_race
+    from src.world.race_log import RaceMeta, Telemetry, git_state, new_race_dir
 
+    git = git_state(ROOT)  # before the camera opens: git takes a moment
     if args.source == "sim":
         pilot = sim_pilot(args)
     else:
@@ -384,31 +387,51 @@ def run_race_cmd(args: argparse.Namespace) -> int:
         default_ip = "127.0.0.1" if args.video else car.CAR_IP
         sinks = [car.CarCommandSink(args.car_ip or default_ip, args.car_port or car.CONTROL_PORT,
                                     throttle_max=args.throttle_max)]
-    # File names start with the date: outputs/races/<date>_<name>_original.mp4, ..._overlay.mp4, <date>_<name>.csv (D22).
-    name = f"{date.today().isoformat()}_{args.name}"
+    # One folder per race, files named like it: <date>_<name>/<date>_<name>.csv, ..._original.mp4, ..._overlay.mp4,
+    # ..._telemetry.csv, ..._meta.json (D22). A name used before gets _2, so no race is overwritten.
+    folder = new_race_dir(args.out, f"{date.today().isoformat()}_{args.name}")
+    name = folder.name
     from src.pilot.race_csv import CsvCommandSink  # A's CSV log: one row per frame of the original video (D4)
 
     # After the car/sim sink on purpose: sinks close in this order, so the car gets STOP before any file closes.
-    sinks.append(CsvCommandSink(args.out, name))
-    recorder = RaceRecorder(args.out, name, fps=fps)
+    sinks.append(CsvCommandSink(folder, name))
+    # Bytes only where a car gets them: the real car and the measured car of the simulator.
+    throttle_max = args.throttle_max if args.source == "car" or args.car == "real" else None
+    recorder = RaceRecorder(folder, name, fps=fps,
+                            telemetry=Telemetry(folder / f"{name}_telemetry.csv", pilot, throttle_max))
+    options = {key: value for key, value in vars(args).items()
+               if not (args.source == "car" and key in SIM_OPTIONS)}  # on the car they are only filled-in defaults
+    options["video"] = Path(args.video) if args.video else None  # a Path: the meta file keeps only its name
+    meta = RaceMeta(folder / f"{name}_meta.json", name, options, git)
+    end_reason = "error"
     # A race does not stop when the car leaves the road: it runs until 60 s are over (or max_frames) or Ctrl+C.
     try:
-        frames = run_race(source, pilot, sinks, recorder, max_frames=args.max_frames)
-    except KeyboardInterrupt as interrupt:
-        # Ctrl+C is a normal way to end a race by hand: run_race has already sent STOP and closed the files, so print the
-        # same summary as after a normal end (no stack trace) and keep the exit clean.
-        frames = recorder.stats()["processed"]
-        print("race stopped by Ctrl+C")
-        # A second Ctrl+C may have cut a close() short (the car's STOP burst). Close again: a sink that is already closed does nothing.
-        for sink in sinks:
-            try:
-                sink.close()
-            except BaseException as error:
-                print(f"close again failed: {error!r}", file=sys.stderr)
-        # Ctrl+C that arrives while a pilot error is being handled would hide it: show the error that was on its way.
-        context = interrupt.__context__
-        if context is not None and not isinstance(context, KeyboardInterrupt):
-            print(f"error before Ctrl+C: {context!r}", file=sys.stderr)
+        try:
+            frames = run_race(source, pilot, sinks, recorder, max_frames=args.max_frames)
+        except KeyboardInterrupt as interrupt:
+            # Ctrl+C is a normal way to end a race by hand: run_race has already sent STOP and closed the files, so print the
+            # same summary as after a normal end (no stack trace) and keep the exit clean.
+            frames = recorder.stats()["processed"]
+            print("race stopped by Ctrl+C")
+            # A second Ctrl+C may have cut a close() short (the car's STOP burst). Close again: a sink that is already closed does nothing.
+            for sink in sinks:
+                try:
+                    sink.close()
+                except BaseException as error:
+                    print(f"close again failed: {error!r}", file=sys.stderr)
+            # Ctrl+C that arrives while a pilot error is being handled would hide it: show the error that was on its way.
+            context = interrupt.__context__
+            if context is not None and not isinstance(context, KeyboardInterrupt):
+                print(f"error before Ctrl+C: {context!r}", file=sys.stderr)
+            end_reason = "Ctrl+C"
+        else:
+            full = args.max_frames is not None and frames >= args.max_frames
+            end_reason = getattr(source, "stop_reason", None) or ("max frames" if full else "source ended")
+    except BaseException as error:
+        end_reason = f"error: {type(error).__name__}"  # the type only: a message may hold a full path
+        raise
+    finally:
+        meta.finish(end_reason, recorder)
     reason = getattr(source, "stop_reason", None)  # only the car source has one
     if reason:
         print(f"race ended: {reason} (STOP sent)")

@@ -1,6 +1,7 @@
 """Race loop and recorder (R33/R34, D22): run the contract loop and save the original and the overlay video.
 The same loop serves the simulator today and the real car later; only the source and the sinks change.
-The two videos are written by background threads: the camera sends a frame every 38 ms and writing both files takes about as long."""
+The two videos are written by background threads: the camera sends a frame every 38 ms and writing both files takes about as long.
+The recorder also gives the telemetry (src/world/race_log.py) one row per processed frame, with the loop times."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ import queue
 import statistics
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -89,14 +91,17 @@ class RaceRecorder:
     The overlay is drawn in the caller's thread (A's code, short); only the writing to disk is done in background threads.
     Every frame source gives a new image array for each frame, so a queued image is never changed by the source."""
 
-    def __init__(self, out_dir: Path, name: str, fps: float, queue_size: int = QUEUE_SIZE, clock=time.monotonic) -> None:
+    def __init__(self, out_dir: Path, name: str, fps: float, queue_size: int = QUEUE_SIZE, clock=time.perf_counter,
+                 telemetry=None) -> None:
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         self.original_path = out_dir / f"{name}_original.mp4"
         self.overlay_path = out_dir / f"{name}_overlay.mp4"
         self.fps = fps
         self._queue_size = queue_size
-        self._clock = clock  # only for the loop statistics; a test gives a fake one
+        self.clock = clock  # only for the loop statistics and times; a test gives a fake one
+        self.telemetry = telemetry  # a race_log.Telemetry, or None
+        self.first_frame_at: datetime | None = None  # wall clock, to match videos filmed with a phone
         self._videos: tuple[_VideoThread, _VideoThread] | None = None  # opened at the first frame: (original, overlay)
         self._closed = False
         self._write_times: list[float] = []  # clock value at each write() call
@@ -105,11 +110,13 @@ class RaceRecorder:
         self._wait_max_s = 0.0
         self._wait_total_s = 0.0
 
-    def write(self, frame: Frame, out: PilotOutput) -> None:
+    def write(self, frame: Frame, out: PilotOutput, pilot_ms: float | None = None, frame_age_ms: float | None = None) -> None:
         """Add one frame to both videos: the camera image as it came, and the same image with the overlay."""
         if self._closed:
             return  # ignored on purpose, like the CSV sink: a late frame must not stop a race
-        self._write_times.append(self._clock())
+        self._write_times.append(self.clock())
+        if self.first_frame_at is None:
+            self.first_frame_at = datetime.now().astimezone()
         overlay = draw_overlay(frame.image, out, f"race  frame {frame.index}  t {frame.timestamp:.1f} s")
         if self._videos is None:
             h, w = frame.image.shape[:2]
@@ -123,12 +130,19 @@ class RaceRecorder:
         waited = self._videos[0].put(frame.image, repeats) + self._videos[1].put(overlay, repeats)
         self._wait_max_s = max(self._wait_max_s, waited)
         self._wait_total_s += waited
+        if self.telemetry is not None:
+            times = self._write_times
+            self.telemetry.row(frame, out, frame_age_ms=frame_age_ms, pilot_ms=pilot_ms,
+                               overlay_ms=(self.clock() - times[-1]) * 1000,
+                               loop_ms=(times[-1] - times[-2]) * 1000 if len(times) > 1 else None)
 
     def close(self) -> None:
         # Safe to call twice. Both files are closed even if one fails; the first error is raised only at the end.
         if self._closed:
             return
         self._closed = True
+        if self.telemetry is not None:
+            self.telemetry.close()  # never raises
         errors: list[BaseException] = []
         for video in self._videos or ():
             try:
@@ -178,6 +192,8 @@ def run_race(source: FrameSource, pilot: Pilot, sinks: list[CommandSink], record
              max_frames: int | None = None) -> int:
     """The loop of contract.md. Returns the number of frames the pilot processed."""
     count = 0
+    timed = recorder.telemetry is not None  # take times only when somebody writes them down
+    camera_now = getattr(source, "now", None)  # the clock of Frame.timestamp; only the car camera has it
     pilot.reset()
     try:
         # One step: newest frame in, pilot decides, command to every sink, frame to both videos.
@@ -185,10 +201,13 @@ def run_race(source: FrameSource, pilot: Pilot, sinks: list[CommandSink], record
             frame = source.latest()
             if frame is None:
                 break
+            start = recorder.clock() if timed else 0.0
             output = pilot.process(frame)
+            pilot_ms = (recorder.clock() - start) * 1000 if timed else None
             for sink in sinks:
                 sink.send(output.command, frame)
-            recorder.write(frame, output)
+            age_ms = (camera_now() - frame.timestamp) * 1000 if timed and camera_now else None  # right after the send
+            recorder.write(frame, output, pilot_ms=pilot_ms, frame_age_ms=age_ms)
             count += 1
     finally:
         # On exit (end, error, Ctrl+C): sinks first (the car receives STOP), then the video files, then the source

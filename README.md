@@ -82,10 +82,11 @@ more throttle at full lock). `run.py` refuses `--pilot real` on the car without 
 or with `--dead-zone` (they break the profile).
 
 After a run that left the road, find where and why from its original video and CSV (nothing is sent to the car):
-`python -m src.world.locate_failure outputs/races/<date>_<name>_original.mp4 --csv outputs/races/<date>_<name>.csv --speed 30 --turn-gas 65`.
+`python -m src.world.locate_failure outputs/races/<date>_<name>/<date>_<name>_original.mp4 --csv outputs/races/<date>_<name>/<date>_<name>.csv --speed 30 --turn-gas 65`.
 Use the same `--speed` and `--turn-gas` as the run. It prints the segments (line lost, full lock), a verdict and 3 pictures.
 
-It writes the original video, the overlay video and a CSV (`time, frame, wheel, speed`) to `outputs/races/`.
+Each race gets its own folder `outputs/races/<date>_<name>/`: the original video, the overlay video, a CSV
+(`time, frame, wheel, speed`), a telemetry CSV and a meta JSON (the settings of the run).
 Before the first run read [car day](docs/world/car_day.md). `python run.py race --help` lists all the options.
 
 ### Project layout
@@ -99,7 +100,7 @@ Before the first run read [car day](docs/world/car_day.md). `python run.py race 
 
 ## Data (Drive links)
 - FPV videos: TODO (link)
-- Race videos: TODO (link). The race CSV files are in `outputs/races/`.
+- Race videos: TODO (link). The race CSV files are in `outputs/races/` (one folder per race).
 
 ## Docs
 - Start here: [Status](docs/status.md) · [CONTRIBUTING](CONTRIBUTING.md) (who owns what, git routine)

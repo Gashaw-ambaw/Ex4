@@ -253,6 +253,10 @@ class CarFrameSource(FrameSource):
                 index += 1
                 self._cond.notify_all()
 
+    def now(self) -> float:
+        """Seconds on the clock of Frame.timestamp, to tell how long a frame has been in the computer."""
+        return time.monotonic() - self._start
+
     def latest(self) -> Frame | None:
         # Wait until the thread has a frame the pilot has not seen yet, then hand it over with the skipped list.
         wait_s = self.timeout_s if self._gave_first else self.first_frame_timeout_s
