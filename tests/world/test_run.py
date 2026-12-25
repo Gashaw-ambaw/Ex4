@@ -132,7 +132,7 @@ def test_probe_subcommand_drives_a_local_receiver_then_stops():
     ["--throttle", "90"],  # decimal: meant 0x90, would be 0x5A (below stop)
     ["--throttle", "0x7F"],  # below stop (reverse?)
     ["--throttle", "0xC1"],  # above the limit measured on car day (0xC0)
-    ["--throttle", "0x80", "--steer", "0x3F"],  # past full left
+    ["--throttle", "0x80", "--steer", "0x2F"],  # past full left
     ["--throttle", "0x80", "--steer", "0xC1"],  # past full right
 ])
 def test_probe_rejects_unsafe_or_decimal_bytes(args):

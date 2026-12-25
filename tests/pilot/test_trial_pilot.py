@@ -5,7 +5,8 @@ import pytest
 
 from src.common import Frame
 from src.pilot.lane_detector import LaneEstimate
-from src.pilot.trial.trial_pilot import TrialEyesPilot, TrialPilot
+from src.pilot.trial.trial_pilot import TrialEyesPilot, TrialPilot, _curvature, _wheel_for
+from src.world.sim.measured_car import MeasuredParams, MeasuredVehicle
 from tests.pilot.trial_helpers import CAM, bend, floor_image, straight
 
 DT = 0.04  # s between frames
@@ -107,6 +108,15 @@ def test_the_image_is_not_modified():
     copy = image.copy()
     Run(TrialPilot(CAM)).feed(image, 3)
     assert np.array_equal(image, copy)
+
+
+def test_the_pilot_steers_with_the_same_model_as_the_measured_car():
+    car = MeasuredVehicle(MeasuredParams())
+    for wheel in range(101):
+        assert _curvature(wheel) == pytest.approx(car._curvature(wheel), abs=1e-9)
+    assert _curvature(0) == pytest.approx(-1 / 13.6)  # full left = byte 0x30, MEASURED 2026-12-24
+    for wheel in (0, 5, 20, 35, 60, 80, 100):
+        assert _wheel_for(_curvature(wheel)) == pytest.approx(wheel, abs=0.01)
 
 
 # --- found by the code review ---

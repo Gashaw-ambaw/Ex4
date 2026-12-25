@@ -25,6 +25,10 @@ RECOVER_S, RESTART_S = 2.0, 0.5  # ESTIMATE: search this long, then stop; restar
 RECONFIRM_S = 0.2  # a line found again after it was lost must stay this long (one frame may be a shoe; ESTIMATE)
 SIDE_DEAD_CM = 2.0  # a line that ends this close to straight ahead has no side: stop instead of turning (ESTIMATE)
 TRIM, DEAD_BAND, CURV_PER_POINT = 4.5, 3.7, 0.00153  # the measured steering (src/world/sim/measured_car.py)
+LEFT_POINT_SCALE, LEFT_FULL_CURV = 1.25, 1 / 13.6  # full left is byte 0x30 (measured_car.py, same numbers)
+_AT_0X40, _AT_FULL = 50 - TRIM - DEAD_BAND, 50 * LEFT_POINT_SCALE - TRIM - DEAD_BAND
+_LEFT_POINTS = (0.0, _AT_0X40, _AT_FULL)
+_LEFT_CURVS = (0.0, CURV_PER_POINT * _AT_0X40, LEFT_FULL_CURV)
 
 
 def _speed_cm_s(percent: float) -> float:
@@ -34,15 +38,22 @@ def _speed_cm_s(percent: float) -> float:
 
 def _curvature(wheel: float) -> float:
     """1/cm the car drives at this wheel (+ = right)."""
-    e = wheel - 50 + TRIM
-    return math.copysign(CURV_PER_POINT * max(0.0, abs(e) - DEAD_BAND), e)
+    e = TRIM + (wheel - 50) * (LEFT_POINT_SCALE if wheel < 50 else 1.0)
+    points = max(0.0, abs(e) - DEAD_BAND)
+    if e >= 0:
+        return CURV_PER_POINT * points
+    return -float(np.interp(points, _LEFT_POINTS, _LEFT_CURVS))
 
 
 def _wheel_for(curvature: float) -> float:
-    points = abs(curvature) / CURV_PER_POINT
+    if curvature < 0:
+        points = float(np.interp(-curvature, _LEFT_CURVS, _LEFT_POINTS))
+    else:
+        points = curvature / CURV_PER_POINT
     # The dead band is added gradually over the first 2 points: added at once, a tiny error jumps the wheel by 3.7.
     e = math.copysign(points + DEAD_BAND * min(1.0, points / 2.0), curvature)
-    return min(100.0, max(0.0, 50.0 - TRIM + e))
+    wheel = 50.0 + (e - TRIM) / (LEFT_POINT_SCALE if e < TRIM else 1.0)
+    return min(100.0, max(0.0, wheel))
 
 
 def _ahead(path, distance: float, curvature: float):

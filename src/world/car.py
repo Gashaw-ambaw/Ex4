@@ -19,7 +19,8 @@ RTSP_URL = "rtsp://172.16.11.1/live/ch00_1"
 BASE_PACKET = bytes.fromhex("ca 47 d5 00 00 00 00 00 66 80 80 80 00 00 80 99")
 STEERING_BYTE, THROTTLE_BYTE, CHECKSUM_BYTE = 9, 10, 14
 CHECKSUM_INPUTS = (9, 10, 11)  # bytes XORed together into the checksum
-STEER_LEFT, STEER_CENTER, STEER_RIGHT = 0x40, 0x80, 0xC0  # lecturer: key A lowers the value (left: ESTIMATE, check on the car)
+# Left goes further than right: at 0x30 the circle is 13.8 cm, at 0x40 16.4 cm (MEASURED 2026-12-24 on the car).
+STEER_LEFT, STEER_CENTER, STEER_RIGHT = 0x30, 0x80, 0xC0  # lecturer: key A lowers the value
 THROTTLE_STOP = 0x80
 # The useful throttle range of the car: MEASURED by A on car day 2026-12-09 (car lifted, byte raised one by one).
 THROTTLE_MIN_MOVE = 0x8E  # smallest value that moves the car
@@ -43,8 +44,9 @@ DECODE_THREADS = 2
 
 
 def wheel_to_byte(wheel: int) -> int:
-    """Wheel % (0 left, 50 straight, 100 right) -> steering byte, linear between full left and full right."""
-    return round(STEER_LEFT + (STEER_RIGHT - STEER_LEFT) * wheel / 100)
+    """Wheel % (0 left, 50 straight, 100 right) -> steering byte, linear on each side of 50."""
+    full = STEER_CENTER - STEER_LEFT if wheel < 50 else STEER_RIGHT - STEER_CENTER  # the sides are not the same
+    return round(STEER_CENTER + full * (wheel - 50) / 50)
 
 
 def speed_to_byte(speed: int, throttle_max: int = THROTTLE_MAX) -> int:

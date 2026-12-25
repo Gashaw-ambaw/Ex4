@@ -54,12 +54,16 @@ def test_speed_100_gives_the_throttle_max_asked_for():
 
 def test_checksum_is_xor_of_steering_throttle_and_byte_11():
     p = build_packet(0, 100)
-    assert p[9] == 0x40 and p[10] == THROTTLE_MAX
+    assert p[9] == 0x30 and p[10] == THROTTLE_MAX
     assert p[14] == p[9] ^ p[10] ^ p[11]
 
 
 def test_wheel_maps_0_50_100_to_full_left_straight_full_right():
-    assert (wheel_to_byte(0), wheel_to_byte(50), wheel_to_byte(100)) == (0x40, 0x80, 0xC0)
+    assert (wheel_to_byte(0), wheel_to_byte(50), wheel_to_byte(100)) == (0x30, 0x80, 0xC0)
+
+
+def test_each_side_of_the_wheel_is_linear_to_its_own_full_lock():
+    assert (wheel_to_byte(25), wheel_to_byte(75)) == (0x58, 0xA0)
 
 
 def test_speed_0_is_stop_and_100_is_throttle_max():

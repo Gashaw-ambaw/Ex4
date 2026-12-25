@@ -32,9 +32,15 @@ def radius_cm(v, wheel) -> float:
     return arc / (v.th - th0)  # + = turning right
 
 
-@pytest.mark.parametrize("wheel, expected", [(100, 12.87), (0, -15.63)])
+@pytest.mark.parametrize("wheel, expected", [(100, 12.87), (0, -13.6)])
 def test_full_lock_radius_is_the_measured_one_and_not_the_same_on_both_sides(wheel, expected):
     assert math.isclose(radius_cm(car(), wheel), expected, rel_tol=0.02)
+
+
+def test_a_left_command_up_to_byte_0x40_turns_as_it_did_before():
+    # wheel 26 now sends the byte that wheel 20 sent with full left at 0x40 (about 0x5A).
+    old = -0.00153 * (abs(20 - 45.5) - 3.7)
+    assert car()._curvature(26) == pytest.approx(old, rel=0.01)
 
 
 def test_wheel_50_drifts_right_on_a_wide_circle():
