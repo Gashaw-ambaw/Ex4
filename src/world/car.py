@@ -196,7 +196,9 @@ class CarFrameSource(FrameSource):
     frames that were replaced before the pilot took them go into `skipped_timestamps` (D4: one CSV row each)."""
 
     def __init__(self, url: str = RTSP_URL, timeout_s: float = FRAME_TIMEOUT_S, capture=None,
-                 pace_fps: float | bool | None = None, first_frame_timeout_s: float = FIRST_FRAME_TIMEOUT_S) -> None:
+                 pace_fps: float | bool | None = None, first_frame_timeout_s: float = FIRST_FRAME_TIMEOUT_S,
+                 decode_threads: int = DECODE_THREADS) -> None:
+        # decode_threads: another count only for the A/B test on the car (run.py race --decode-threads).
         # timeout_s: no new frame for this long = the stream is lost, latest() returns None and the race ends (sinks send STOP).
         # first_frame_timeout_s: the wait for the very first frame is longer (the stream is still starting).
         # pace_fps: only for a video file (dry run): read at this frame rate (True = the file's own), like a camera, not as fast as possible.
@@ -204,7 +206,7 @@ class CarFrameSource(FrameSource):
         self.decode_threads: int | None = None  # decoder threads in use, if OpenCV reports them (only for a stream opened here)
         if capture is None:
             try:
-                capture = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, DECODE_THREADS])
+                capture = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, decode_threads])
             except (TypeError, AttributeError, cv2.error):  # an older OpenCV may raise here instead of giving a closed capture
                 capture = None
             if capture is None or not capture.isOpened():  # another backend, or an OpenCV that refuses the parameter: OpenCV's plain open

@@ -717,6 +717,39 @@ def test_race_prints_the_decoder_threads_in_effect(attrs, line, tmp_path, monkey
     assert line in capsys.readouterr().out.splitlines()
 
 
+# --- --decode-threads (temporary: A/B test of the stream delay on the car) ---
+
+def test_decode_threads_reach_the_camera_the_log_and_the_meta_file(tmp_path, monkeypatch, capsys):
+    import json
+
+    from src.world import car
+
+    seen = {}
+
+    def camera(url, timeout_s, decode_threads=car.DECODE_THREADS):
+        seen["threads"] = decode_threads
+        stream = FakeStream()
+        stream.decode_threads = decode_threads
+        return stream
+
+    monkeypatch.setattr(car, "CarFrameSource", camera)
+    spy_race(monkeypatch)
+    command = ["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path), "--name"]
+    for name, extra, threads in (("one", ["--decode-threads", "1"], 1), ("default", [], 2)):
+        run.main([*command, name, *extra])
+        assert seen["threads"] == threads
+        assert f"decoder threads: {threads}" in capsys.readouterr().out.splitlines()  # no "expected 2" warning when asked for
+        meta = json.loads(next(tmp_path.glob(f"*_{name}/*_meta.json")).read_text(encoding="utf-8"))
+        assert meta["options"]["decode_threads"] == threads  # so the runs can be told apart later
+
+
+@pytest.mark.parametrize("args", [["--source", "car", "--decode-threads", "0"], ["--source", "car", "--decode-threads", "12"],
+                                  ["--source", "sim", "--decode-threads", "1"]])
+def test_decode_threads_takes_only_1_or_2_and_only_on_the_car(args):
+    with pytest.raises(SystemExit):
+        run.parse_args(["race", *args])
+
+
 # --- trial pilots (experiment, src/pilot/trial/) ---
 
 def trial_args(pilot, speed="56", tmax="0xA0", *extra):

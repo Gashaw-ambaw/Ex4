@@ -4,7 +4,7 @@ Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outp
        Each race gets its own folder <out>/<date>_<name>/ (videos, race CSV, telemetry CSV, meta JSON).
        SIM = [--track k6] [--car stock|real] [--delay-ms ms] [--turn-loss 0..1] [--throttle-max 0x96 (--car real)]
              [--pilot default|real|trial-eyes|trial] [--turn-gas %] [--dead-zone 5]  (--dead-zone = the pilot's, as on the car)
-       python run.py race --source car [--speed 100] [--pilot default|real] [--turn-gas 60] [--dead-zone 5] [--throttle-max 0x96] [--frame-timeout 1.0] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
+       python run.py race --source car [--speed 100] [--pilot default|real] [--turn-gas 60] [--dead-zone 5] [--throttle-max 0x96] [--frame-timeout 1.0] [--decode-threads 1|2] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
        python run.py probe --throttle 0x90 [--steer 0x80] [--seconds 2] [--car-ip ...] [--car-port ...]  (car day)"""
 
 from __future__ import annotations
@@ -193,6 +193,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--video", type=video_arg, default=None, help="video file instead of the car camera (test without the car)")
     race.add_argument("--frame-timeout", type=number_arg(float, 0, 10, low_ok=False), default=None,
                       help="car only: seconds without a new frame before STOP (default 1.0, max 10; the car is blind meanwhile)")
+    # Temporary, for the A/B test of the stream delay on the car: 1 thread = about 35 ms less delay on a local stream, but less headroom.
+    race.add_argument("--decode-threads", type=int, choices=[1, 2], default=None, help="car only: video decoder threads (default 2)")
     add_sim_options(race)
     probe = sub.add_parser("probe", help="car day: send raw steering/throttle bytes for a few seconds, then STOP")
     probe.add_argument("--throttle", type=throttle_arg, required=True, help="throttle byte in hex, 0x80 (stop) .. 0xC0")
@@ -205,6 +207,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         for name in SIM_OPTIONS:
             if getattr(args, name) is not None:
                 parser.error(f"--{name.replace('_', '-')} works only with --source sim")
+    if args.command == "race" and args.source == "sim" and args.decode_threads is not None:
+        parser.error("--decode-threads works only with --source car")
     if args.command in ("sim", "race"):
         in_sim = args.command == "sim" or args.source == "sim"
         if in_sim and args.car != "real" and args.throttle_max is not None:
@@ -220,6 +224,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         from src.world.car import THROTTLE_MAX
 
         args.throttle_max = THROTTLE_MAX
+    if args.command == "race" and args.source == "car" and args.decode_threads is None:
+        from src.world.car import DECODE_THREADS
+
+        args.decode_threads = DECODE_THREADS  # filled in here so the meta file always says which count a race used
     if args.command in ("sim", "race") and args.pilot.startswith("trial"):
         if args.turn_gas is not None or args.dead_zone is not None:  # they would be ignored, but be in the file name
             parser.error(f"--pilot {args.pilot} does not take --turn-gas or --dead-zone")
@@ -364,18 +372,20 @@ def run_race_cmd(args: argparse.Namespace) -> int:
 
         # None = D41's default (1.0 s). Longer survives WiFi jumps but the car drives blind for that long.
         timeout_s = args.frame_timeout or car.FRAME_TIMEOUT_S
+        # Given to the camera only when it is not the default (temporary A/B test).
+        extra = {} if args.decode_threads == car.DECODE_THREADS else {"decode_threads": args.decode_threads}
         if args.video:
             # Dry run without the car: the file plays at its own frame rate, like the camera would.
-            source = car.CarFrameSource(url=args.video, pace_fps=True, timeout_s=timeout_s)
+            source = car.CarFrameSource(url=args.video, pace_fps=True, timeout_s=timeout_s, **extra)
         else:
-            source = car.CarFrameSource(url=car.RTSP_URL, timeout_s=timeout_s)
+            source = car.CarFrameSource(url=car.RTSP_URL, timeout_s=timeout_s, **extra)
             print(f"stream backend: {source.backend}; {car.ffmpeg_options_note()}")
             # car.DECODE_THREADS cut the stream delay, so show that they are in effect. getattr: a fake source may not have it.
             threads = getattr(source, "decode_threads", None)  # None = OpenCV does not report it
             note = "unknown" if threads is None else str(threads)
-            if threads is not None and threads != car.DECODE_THREADS:
+            if threads is not None and threads != args.decode_threads:
                 # MEASURED 2026-12-22 (see car.DECODE_THREADS): 12 threads about 0.4 s slower than 2; other counts not measured.
-                note += f" (expected {car.DECODE_THREADS}: the stream may be about 0.4 s slower)"
+                note += f" (expected {args.decode_threads}: the stream may be about 0.4 s slower)"
             print(f"decoder threads: {note}")
         # A video file: its own rate. The real stream reports 30, but the camera really sends about 26 (MEASURED), so the videos
         # use car.CAR_STREAM_FPS to play at real speed. The summary line at the end shows the rate of the race itself.

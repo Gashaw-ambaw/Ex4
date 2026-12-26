@@ -355,6 +355,16 @@ def test_source_opens_the_stream_with_ffmpeg_and_2_decoder_threads(monkeypatch):
     assert source.decode_threads == 2  # the count OpenCV reports, so run.py can print it
 
 
+def test_source_opens_the_stream_with_the_decoder_threads_it_is_given(monkeypatch):
+    # For the A/B test on the car (run.py race --decode-threads); the default above stays 2.
+    opener = OpenerSpy([True], threads=1.0)
+    monkeypatch.setattr(car.cv2, "VideoCapture", opener)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2, decode_threads=1)
+    source.close()
+    assert opener.calls == [("rtsp://car", cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])]
+    assert source.decode_threads == 1
+
+
 def test_source_falls_back_to_the_plain_open_when_the_ffmpeg_open_fails(monkeypatch):
     # Another backend, or an OpenCV that refuses the thread parameter: the stream must still open.
     opener = OpenerSpy([False, True], threads=0.0)
