@@ -1,5 +1,8 @@
 """Tests for the simulator as a frame source and a command sink (the contract used by the real car too)."""
 
+import dataclasses
+import math
+
 import numpy as np
 
 from src.common import STOP, Command
@@ -73,3 +76,14 @@ def test_the_returned_frame_image_is_a_fresh_array_each_time():
     _, source, _ = make()
     a, b = source.latest(), source.latest()
     assert a.image is not b.image and isinstance(a.image, np.ndarray)
+
+
+def test_a_camera_ahead_of_the_axle_sees_what_a_car_further_forward_would_see():
+    # The real camera is 3.5 cm in front of the rear axle; the picture moves with it, the car does not.
+    quiet = dataclasses.replace(P, noise_sigma=0.0)
+    sim = Simulator(dataclasses.replace(quiet, cam_ahead_cm=3.5))
+    v = sim.vehicle
+    ahead = sim.renderer.render(v.x + 3.5 * math.cos(v.th), v.y + 3.5 * math.sin(v.th), v.th)
+    assert np.array_equal(sim.view().image, ahead)
+    assert not np.array_equal(sim.view().image, Simulator(quiet).view().image)
+    assert (v.x, v.y, v.th) == sim.track.start_pose and quiet.cam_ahead_cm == 0.0

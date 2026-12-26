@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from src.common import STOP, Command, Frame, FrameSource, CommandSink
 
 from .measured_car import MeasuredParams, MeasuredVehicle
@@ -33,7 +35,9 @@ class Simulator:
     def view(self) -> Frame:
         # What the car camera sees now, drawn from the mat at the car position.
         v = self.vehicle
-        return Frame(image=self.renderer.render(v.x, v.y, v.th), index=self.index, timestamp=self.index / self.p.control_hz)
+        ahead = self.p.cam_ahead_cm  # the car's position is its rear axle; the camera may sit in front of it
+        image = self.renderer.render(v.x + ahead * math.cos(v.th), v.y + ahead * math.sin(v.th), v.th)
+        return Frame(image=image, index=self.index, timestamp=self.index / self.p.control_hz)
 
     def apply(self, command: Command) -> None:
         # One control step: move the car, then remember the command and the new position.

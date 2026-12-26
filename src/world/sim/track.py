@@ -3,8 +3,10 @@ K6 is the default. Other tracks live in assets/<name>/ (mat.jpg, road_mask.png, 
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
+import math
 from pathlib import Path
 
 import cv2
@@ -48,6 +50,14 @@ class Track:
             info = json.loads((folder / "track.json").read_text())
             self.start_pose = tuple(float(v) for v in info["start_pose"])
             self._start_strip = tuple(float(v) for v in info["start_strip_cm"])
+
+    def reversed(self) -> "Track":
+        """The same track driven the other way round: the car starts turned by 180 degrees, the checkpoints come in reverse."""
+        other = copy.copy(self)  # the picture and the mask are shared, only the direction differs
+        x, y, heading = self.start_pose
+        other.start_pose = (x, y, heading + math.pi)
+        other.checkpoints = self.checkpoints[::-1]
+        return other
 
     @property
     def width_cm(self) -> float:

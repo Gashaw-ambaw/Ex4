@@ -2,6 +2,7 @@
 import numpy as np
 
 from src.common import Command, Frame, Pilot, PilotOutput
+from src.pilot.trial.trial_pilot import TrialEyesPilot, TrialPilot
 from src.world.sim import random_bench as rb
 from src.world.sim.measured_car import MeasuredParams
 
@@ -32,6 +33,8 @@ def test_cases_are_the_same_for_the_same_seed_and_stay_in_their_ranges():
         assert rb.AGE_S[0] <= c.age_s <= rb.AGE_S[1]
         assert rb.CAM_HEIGHT_CM[0] <= c.cam_height_cm <= rb.CAM_HEIGHT_CM[1]
         assert rb.STEER_TRIM[0] <= c.steer_trim <= rb.STEER_TRIM[1]
+        assert rb.CAM_PITCH_DEG[0] <= c.cam_pitch_deg <= rb.CAM_PITCH_DEG[1]
+        assert rb.LEFT_RADIUS_CM[0] <= c.left_radius_cm <= rb.LEFT_RADIUS_CM[1]
     assert len({c.noise_seed for c in a}) == 20  # every case has its own image noise
 
 
@@ -59,3 +62,40 @@ def test_summary_counts_laps_and_the_median_first_exit():
     results = [rb.Result(5.0, 2, False), rb.Result(9.0, 3, False), rb.Result(None, 15, True)]
     line = rb.summary(results)
     assert "laps 1/3" in line and "median first exit 7.0 s" in line and "median checkpoints 3" in line
+
+
+def test_the_delay_ranges_are_around_the_measured_loop():
+    # MEASURED 0.21-0.23 s (loop_lag, 2026-12-25): command delay plus picture age must cover it.
+    assert rb.CMD_MS[0] / 1000 + rb.AGE_S[0] < 0.21 and rb.CMD_MS[1] / 1000 + rb.AGE_S[1] > 0.23
+    assert rb.CMD_MS[1] / 1000 + rb.AGE_S[1] <= 0.35
+
+
+def test_the_case_sets_up_the_car_as_it_races():
+    case = rb.draw(1, seed=5)[0]
+    p = rb.car_params(case)
+    assert (p.cmd_delay_ms, p.cam_height_cm, p.cam_pitch_deg, p.steer_trim) == (
+        case.cmd_delay_ms, case.cam_height_cm, case.cam_pitch_deg, case.steer_trim)
+    assert p.left_full_radius_cm == case.left_radius_cm and p.seed == case.noise_seed
+    assert p.cam_ahead_cm == 3.5 and p.throttle_max == 0xA0
+
+
+def test_the_pilot_is_built_as_for_the_car():
+    trial = rb.make_pilot("trial", 56)
+    assert isinstance(trial, TrialPilot) and trial.max_speed == 56
+    assert isinstance(rb.make_pilot("trial-eyes", 30), TrialEyesPilot)
+
+
+def test_body_numbers_and_laps_are_in_the_summary():
+    results = [rb.Result(None, 15, True, 14.0, 0, 0.0, 0.0), rb.Result(None, 15, True, 16.0, 0, 1.2, 0.10),
+               rb.Result(5.0, 2, False, None, 1, 3.0, 0.30)]
+    line = rb.summary(results)
+    assert "laps 2/3" in line and "median lap 15.0 s" in line
+    assert "body over the edge in 2/3" in line and "worst 3.0 cm" in line and "median time over 10%" in line
+
+
+def test_both_directions_give_the_same_results_with_one_worker_and_with_two():
+    cases = rb.draw(1, seed=4)
+    one = rb.run_cases(cases, "trial", 56, "road1", ["fwd", "rev"], max_s=1.5, workers=1)
+    two = rb.run_cases(cases, "trial", 56, "road1", ["fwd", "rev"], max_s=1.5, workers=2)
+    assert one == two
+    assert [(d, c) for d, c, _ in one] == [("fwd", cases[0]), ("rev", cases[0])]

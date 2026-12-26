@@ -1,10 +1,13 @@
 """Tests for the drive loop and the run score (distance, off-road, lap), and a smoke run with the real pilot."""
 
+import math
+
 import numpy as np
+import pytest
 
 from src.common import Command, Frame, Pilot, PilotOutput
 from src.pilot.lane_pilot import LanePilot
-from src.world.sim.loop import drive
+from src.world.sim.loop import BODY_FRONT_CM, BODY_HALF_WIDTH_CM, body_over_cm, drive
 from src.world.sim.params import SimParams
 from src.world.sim.simulator import Simulator
 
@@ -86,3 +89,34 @@ def test_smoke_the_real_lane_pilot_follows_the_first_straight():
     score = drive(Simulator(P), pilot, max_frames=60)
     assert score.frames == 60 and score.distance_cm > 10
     assert score.line_found_frames > 30  # the detector sees the dashed line on the start straight
+
+
+class Strip:
+    """A 40 x 20 cm mat with a straight road from y = 5 to y = 15 cm (only what body_over_cm reads)."""
+
+    p = P
+    road = np.zeros((200, 400), np.uint8)
+    road[50:150, :] = 1
+
+
+def test_body_over_is_zero_while_all_four_corners_are_on_the_road():
+    assert body_over_cm(Strip(), [(20.0, 10.0, 0.0), (20.0, 10.0, math.pi)]) == [0.0, 0.0]
+
+
+def test_body_over_is_how_far_the_worst_corner_is_past_the_edge():
+    # Heading +x, the sides are at y -+ BODY_HALF_WIDTH_CM. At y = 14.5 the right side is 1 cm over the edge at y = 15.
+    over = body_over_cm(Strip(), [(20.0, 16.0 - BODY_HALF_WIDTH_CM, 0.0), (20.0, 4.0 + BODY_HALF_WIDTH_CM, 0.0)])
+    assert over == pytest.approx([1.0, 1.0], abs=0.15)
+
+
+def test_body_over_counts_the_nose_while_the_rear_axle_is_still_on_the_road():
+    # Facing the edge: the axle (the point offroad_spans checks) is inside, the front corners are 2 cm past it.
+    y = 17.0 - BODY_FRONT_CM
+    assert Strip.road[int(y * 10), 200] == 1
+    assert body_over_cm(Strip(), [(20.0, y, math.pi / 2)]) == pytest.approx([2.0], abs=0.15)
+
+
+def test_body_over_counts_a_corner_outside_the_mat():
+    # The road runs to the end of the mat (x = 40); a nose past the mat is off the road.
+    over = body_over_cm(Strip(), [(41.0 - BODY_FRONT_CM, 10.0, 0.0)])
+    assert over == pytest.approx([1.0], abs=0.15)
