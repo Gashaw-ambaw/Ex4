@@ -29,6 +29,10 @@ class LabConfig:
     seed_spacings: float = 3.5  # a chain starts this close to the car (the floor nearer than ~5 cm is not seen)
     beam_width: int = 8
     max_dashes: int = 10
+    # A dash-sized blob that belongs to a long line at a weaker threshold is a piece of a blurred road border.
+    weak_ratio: float = 0.25  # part of the way from the sheet to the dash colour (ESTIMATE, replay of car run 2026-12-26 back3)
+    border_range_cm: float = 20.0  # checked only this close: far dashes run together in the picture (ESTIMATE)
+    border_margin_cm: float = 1.5  # longer than the largest dash by more than this = a line (ESTIMATE)
     memory_frames: int = 8  # lost frames for which the old line still guides the search
 
 
@@ -123,11 +127,14 @@ class LabDetector:
         tiny = cv2.resize(lab, (max(1, w // 4), max(1, rows // 4)), interpolation=cv2.INTER_AREA)
         sheet = cv2.resize(cv2.medianBlur(tiny, 13), (w, rows), interpolation=cv2.INTER_LINEAR)
         diff = lab.astype(np.float32) - sheet.astype(np.float32)
+        weak = None
         if self._ink is None:
             mask = (diff ** 2).sum(axis=2) > cfg.contrast ** 2
         else:  # how far the pixel goes from the sheet towards the dash colour: more than half way
-            mask = diff @ self._ink > 0.5 * float(self._ink @ self._ink)
-        nodes, pixels, labels, ids = self._blobs(mask.astype(np.uint8), top, w, h)
+            towards, full = diff @ self._ink, float(self._ink @ self._ink)
+            mask = towards > 0.5 * full
+            weak = cv2.connectedComponents((towards > cfg.weak_ratio * full).astype(np.uint8), connectivity=8)[1]
+        nodes, pixels, labels, ids = self._blobs(mask.astype(np.uint8), weak, top, w, h)
         self.dashes_ground = nodes
 
         prev = self._prev if self._lost <= cfg.memory_frames else None
@@ -148,7 +155,7 @@ class LabDetector:
         dashes = tuple((int(round(pixels[i][0] * scale)), int(round(pixels[i][1] * scale))) for i in chain)
         return LaneEstimate(True, self._path(w0, h0), min(1.0, len(chain) / 5.0), dashes, "lab")
 
-    def _blobs(self, mask: np.ndarray, top: int, w: int, h: int):
+    def _blobs(self, mask: np.ndarray, weak: np.ndarray | None, top: int, w: int, h: int):
         """Dash-sized blobs: floor positions, image positions, the label image and each blob's label."""
         cfg, cam = self.config, self.camera
         count, labels, stats, centres = cv2.connectedComponentsWithStats(mask, connectivity=8)
@@ -176,10 +183,29 @@ class LabDetector:
                 continue
             if not cut and (length < cfg.dash_length_cm * low - pixel_cm or width < cfg.dash_width_cm * low - pixel_cm):
                 continue
+            if (weak is not None and math.hypot(*centre) < cfg.border_range_cm
+                    and self._part_of_a_line(weak, labels == k, top, w, h, pixel_cm)):
+                continue
             nodes.append(centre)
             pixels.append((float(centres[k][0]), float(centres[k][1]) + top))
             ids.append(k)
         return nodes, pixels, labels, ids
+
+    def _part_of_a_line(self, weak: np.ndarray, blob: np.ndarray, top: int, w: int, h: int, pixel_cm: float) -> bool:
+        """True when the weak-threshold component that holds this blob is too long on the floor to be a dash."""
+        cfg = self.config
+        under = weak[blob]
+        under = under[under > 0]
+        if not len(under):
+            return False
+        component = (weak == np.bincount(under).argmax()).astype(np.uint8)
+        contours, _ = cv2.findContours(component, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE, offset=(0, top))
+        pts = max(contours, key=len)[:, 0].astype(float)
+        floor = _to_ground_many(self.camera, pts[:, 0], pts[:, 1], w, h)
+        if floor is None:  # it reaches the horizon: longer than any dash
+            return True
+        (_, _), (a, b), _ = cv2.minAreaRect(floor.astype(np.float32))
+        return max(a, b) > cfg.dash_length_cm * (1.0 + cfg.size_tolerance) + pixel_cm + cfg.border_margin_cm
 
     def _calibrate(self, diff: np.ndarray, labels: np.ndarray, chain_ids: list[int]) -> None:
         self._ink_samples.append(np.median(diff[np.isin(labels, chain_ids)], axis=0))

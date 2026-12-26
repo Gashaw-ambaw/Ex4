@@ -149,3 +149,24 @@ def test_tight_u_turn_is_not_left_for_the_road_border(frame, spacing):
     nodes = case["dashes"] + case["others"]
     chain = beam_search(nodes, spacing, case["prev"], LabConfig())
     assert [nodes[i] for i in chain[:4]] == case["dashes"]
+
+
+def test_dark_spots_on_a_blurred_border_are_not_dashes():
+    # car run 2026-12-26 back3: motion blur left dash-sized dark pieces of a road border, and they became the line
+    truth = straight()
+    d = detector()
+    for _ in range(11):
+        d.detect(floor_image(truth))
+    faint = floor_image([], lines=[[(5, -6), (35, -6)]], ink=(140, 140, 140))  # below the dash threshold, above the sheet
+    spots = floor_image([(9.0, -6.0, 0.0), (15.0, -6.0, 0.0)])
+    assert d.detect(np.minimum.reduce([floor_image(truth), faint, spots])).found
+    assert all(r > -4 for _, r in d.dashes_ground)
+    assert near(d.chain_ground, truth) == 1.0
+
+
+def test_dark_spots_without_a_line_under_them_are_still_dashes():
+    d = detector()
+    for _ in range(11):
+        d.detect(floor_image(straight()))
+    d.detect(floor_image(straight() + [(9.0, -6.0, 0.0), (15.0, -6.0, 0.0)]))
+    assert sum(r < -4 for _, r in d.dashes_ground) == 2
