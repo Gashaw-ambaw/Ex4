@@ -32,6 +32,7 @@ class MeasuredParams(SimParams):
     cam_pitch_deg: float = CAR_CAMERA_PITCH_DEG  # the camera the pilot uses on the car
     cmd_delay_ms: int = 400  # command to first motion in the car video; the motor spin-up is in tau_up
     throttle_max: int = THROTTLE_MAX  # byte at speed 100 %, like `run.py race --throttle-max`
+    speed_scale: float = 1.0  # times the speed table: the real car differs from run to run
     steer_trim: float = 4.5  # wheel points: the car's real straight is at wheel 45.5
     steer_dead_band: float = 3.7  # wheel points around the real straight that do not turn the car
     curv_per_point: float = 0.00153  # 1/cm of curvature per wheel point past the dead band, same both sides
@@ -74,7 +75,7 @@ class MeasuredVehicle(Vehicle):
         # f = share of this side's full lock (the trim makes the two sides different). The loss grows with f squared.
         full_lock_points = 50 + math.copysign(p.steer_trim, curv) - p.steer_dead_band
         f = min(1.0, abs(curv) / (p.curv_per_point * full_lock_points))  # loss past byte 0x40: not measured, held
-        return straight * (1 - self._by_byte(speed, p.turn_loss_low, p.turn_loss_high) * f * f)
+        return p.speed_scale * straight * (1 - self._by_byte(speed, p.turn_loss_low, p.turn_loss_high) * f * f)
 
     def _tau(self, target: float, speed: int) -> float:
         p = self.p

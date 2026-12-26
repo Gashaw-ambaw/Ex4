@@ -127,3 +127,9 @@ class RoadUpTo:
 ])
 def test_offroad_spans_say_when_the_car_left_and_came_back(xs, spans):
     assert offroad_spans(RoadUpTo(), [(x, 0.0, 0.0) for x in xs], 20) == spans
+
+
+def test_speed_scale_makes_the_whole_car_faster_and_the_default_changes_nothing():
+    one = run(car(throttle_max=0x96), STRAIGHT, 100, 300)
+    fast = run(car(throttle_max=0x96, speed_scale=1.2), STRAIGHT, 100, 300)
+    assert math.isclose(one, 23.7, rel_tol=1e-3) and math.isclose(fast, 1.2 * 23.7, rel_tol=1e-3)

@@ -1,5 +1,5 @@
 """Random-conditions benchmark: a car pilot in the simulator, in both directions, while the car itself varies (delay, camera,
-steering). It reports laps and how far the car body goes over the road edge. Usage: python -m src.world.sim.random_bench [--n 8]"""
+steering, speed). It reports laps and how far the car body goes over the road edge. Usage: python -m src.world.sim.random_bench [--n 8]"""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ CAM_HEIGHT_CM = (2.8, 3.8)  # ruler 3.3 (B), bank card 3.4 (A)
 CAM_PITCH_DEG = (-3.4, -1.0)  # the car camera measured -2.3
 STEER_TRIM = (1.5, 7.5)  # wheel points; measured 4.5 +- 3
 LEFT_RADIUS_CM = (13.2, 14.8)  # full left (byte 0x30); measured 13.6 and 14.7
+SPEED_SCALE = (0.85, 1.25)  # times the speed table, about 18 to 26 cm/s (ESTIMATE); the car drove 19 to 25 on road1
 CAM_AHEAD_CM = 3.5  # camera in front of the rear axle, MEASURED with a ruler; the same for every case
 
 
@@ -39,6 +40,7 @@ class Case:
     steer_trim: float
     cam_pitch_deg: float
     left_radius_cm: float
+    speed_scale: float
 
 
 @dataclasses.dataclass(frozen=True)
@@ -55,16 +57,18 @@ class Result:
 def draw(n: int, seed: int = 1) -> list[Case]:
     """n random cases; the same seed gives the same list, so a pilot change can be compared fairly."""
     rng = random.Random(seed)
+    speed_rng = random.Random(f"speed {seed}")  # its own list, so the other values of a seed stay as they were
     return [Case(i + 1, rng.randint(*CMD_MS), round(rng.uniform(*AGE_S), 3), round(rng.uniform(*CAM_HEIGHT_CM), 2),
                  round(rng.uniform(*STEER_TRIM), 1), round(rng.uniform(*CAM_PITCH_DEG), 1),
-                 round(rng.uniform(*LEFT_RADIUS_CM), 1)) for i in range(n)]
+                 round(rng.uniform(*LEFT_RADIUS_CM), 1), round(speed_rng.uniform(*SPEED_SCALE), 2)) for i in range(n)]
 
 
 def car_params(case: Case) -> MeasuredParams:
     """The simulated car of one case; the pilot is not told any of these numbers."""
     return MeasuredParams(seed=case.noise_seed, cmd_delay_ms=case.cmd_delay_ms, cam_height_cm=case.cam_height_cm,
                           cam_pitch_deg=case.cam_pitch_deg, steer_trim=case.steer_trim,
-                          left_full_radius_cm=case.left_radius_cm, cam_ahead_cm=CAM_AHEAD_CM, throttle_max=RACE_THROTTLE_MAX)
+                          left_full_radius_cm=case.left_radius_cm, cam_ahead_cm=CAM_AHEAD_CM, throttle_max=RACE_THROTTLE_MAX,
+                          speed_scale=case.speed_scale)
 
 
 def make_pilot(kind: str, speed: int) -> Pilot:
@@ -153,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         lap = f"LAP {r.lap_time_s:.1f} s" if r.full_lap else f"no lap ({r.checkpoints} checkpoints)"
         exit_text = f"left the road at {r.first_exit_s:.1f} s" if r.first_exit_s is not None else "stayed on the road"
         print(f"{direction} car {case.noise_seed:2d}: cmd {case.cmd_delay_ms} ms, picture {case.age_s:.2f} s, "
-              f"camera {case.cam_height_cm} cm {case.cam_pitch_deg} deg, trim {case.steer_trim}, left R {case.left_radius_cm} -> "
+              f"camera {case.cam_height_cm} cm {case.cam_pitch_deg} deg, trim {case.steer_trim}, left R {case.left_radius_cm}, speed x{case.speed_scale} -> "
               f"{lap}, {exit_text}, body over max {r.body_max_cm:.1f} cm ({r.body_share:.0%} of time)")
     for direction in directions:
         print(f"{args.pilot} {direction}: {summary([r for d, _, r in results if d == direction])}")

@@ -99,3 +99,19 @@ def test_both_directions_give_the_same_results_with_one_worker_and_with_two():
     two = rb.run_cases(cases, "trial", 56, "road1", ["fwd", "rev"], max_s=1.5, workers=2)
     assert one == two
     assert [(d, c) for d, c, _ in one] == [("fwd", cases[0]), ("rev", cases[0])]
+
+
+def test_every_case_has_its_own_speed_and_it_reaches_the_car():
+    cases = rb.draw(20, seed=1)
+    for c in cases:
+        assert rb.SPEED_SCALE[0] <= c.speed_scale <= rb.SPEED_SCALE[1]
+        assert rb.car_params(c).speed_scale == c.speed_scale
+    assert len({c.speed_scale for c in cases}) > 5
+
+
+def test_adding_the_speed_left_the_other_values_of_each_seed_as_they_were():
+    # So results from before and after can be compared car by car.
+    old = [(1, 147, 0.057, 3.6, 1.9, -3.1, 14.4), (2, 190, 0.065, 3.59, 2.1, -3.3, 14.5), (3, 185, 0.061, 3.57, 5.7, -2.8, 14.5)]
+    now = [(c.noise_seed, c.cmd_delay_ms, c.age_s, c.cam_height_cm, c.steer_trim, c.cam_pitch_deg, c.left_radius_cm)
+           for c in rb.draw(3, seed=1)]
+    assert now == old
