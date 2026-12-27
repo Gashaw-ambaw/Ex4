@@ -5,6 +5,7 @@ Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outp
        SIM = [--track k6] [--car stock|real] [--delay-ms ms] [--turn-loss 0..1] [--throttle-max 0x96 (--car real)]
              [--pilot default|real|trial-eyes|trial] [--turn-gas %] [--dead-zone 5]  (--dead-zone = the pilot's, as on the car)
        python run.py race --source car [--speed 100] [--pilot default|real] [--turn-gas 60] [--dead-zone 5] [--throttle-max 0x96] [--frame-timeout 1.0] [--decode-threads 1|2] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
+       python run.py dashboard --source sim|car [the same options]  (web page: auto, or manual with W A S D; not for the race)
        python run.py probe --throttle 0x90 [--steer 0x80] [--seconds 2] [--car-ip ...] [--car-port ...]  (car day)"""
 
 from __future__ import annotations
@@ -150,6 +151,7 @@ def sim_tag(args: argparse.Namespace) -> str:
     return "".join(f"_{p}" for p in parts if p)
 
 
+DRIVES = ("race", "dashboard")  # the commands that drive a source: they share options and safety checks
 REAL_PILOT_THROTTLE_MAX = 0xA0  # A's real-car profile was measured with this byte at 100 % (its speed table assumes it)
 
 
@@ -196,6 +198,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # Temporary, for the A/B test of the stream delay on the car: 1 thread = about 35 ms less delay on a local stream, but less headroom.
     race.add_argument("--decode-threads", type=int, choices=[1, 2], default=None, help="car only: video decoder threads (default 2)")
     add_sim_options(race)
+    board = sub.add_parser("dashboard", help="local web page: see what the car decides, drive auto or manual (W A S D)")
+    board.add_argument("--source", choices=["sim", "car"], required=True, help="where frames come from")
+    board.add_argument("--speed", type=number_arg(int, 0, 100), default=15, help="max speed in %% (default 15)")
+    board.add_argument("--seed", type=int, default=1, help="simulator image noise seed (default 1)")
+    board.add_argument("--out", type=Path, default=RACE_OUT, help="output folder (default outputs/races)")
+    board.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
+    board.add_argument("--car-port", type=port_arg, default=None, help="car UDP control port (default 23458)")
+    board.add_argument("--video", type=video_arg, default=None, help="video file instead of the car camera (test without the car)")
+    board.add_argument("--frame-timeout", type=number_arg(float, 0, 10, low_ok=False), default=None,
+                       help="car only: seconds without a new frame before STOP (default 0.5)")
+    board.add_argument("--port", type=port_arg, default=8000, help="web page port on this computer (default 8000)")
+    board.add_argument("--no-browser", action="store_true", help="do not open the page")
+    board.add_argument("--no-record", action="store_true", help="do not save the drives")
+    add_sim_options(board)
+    board.set_defaults(decode_threads=None, max_frames=None, name=None)
     probe = sub.add_parser("probe", help="car day: send raw steering/throttle bytes for a few seconds, then STOP")
     probe.add_argument("--throttle", type=throttle_arg, required=True, help="throttle byte in hex, 0x80 (stop) .. 0xC0")
     probe.add_argument("--steer", type=steer_arg, default=0x80, help="steering byte in hex, 0x40 (left) .. 0xC0 (right), default 0x80")
@@ -203,13 +220,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     probe.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
     probe.add_argument("--car-port", type=port_arg, default=None, help="car UDP control port (default 23458)")
     args = parser.parse_args(argv)
-    if args.command == "race" and args.source == "car":
+    if args.command in DRIVES and args.source == "car":
         for name in SIM_OPTIONS:
             if getattr(args, name) is not None:
                 parser.error(f"--{name.replace('_', '-')} works only with --source sim")
-    if args.command == "race" and args.source == "sim" and args.decode_threads is not None:
+    if args.command in DRIVES and args.source == "sim" and args.decode_threads is not None:
         parser.error("--decode-threads works only with --source car")
-    if args.command in ("sim", "race"):
+    if args.command in ("sim", *DRIVES):
         in_sim = args.command == "sim" or args.source == "sim"
         if in_sim and args.car != "real" and args.throttle_max is not None:
             parser.error("--throttle-max works only with --car real in the simulator")  # the stock car has no bytes
@@ -217,23 +234,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # Default names, filled in after parsing because they depend on speed, seed and the simulator options.
     if args.command == "sim" and args.out is None:
         args.out = SIM_OUT / f"demo{sim_tag(args)}_s{args.speed}_seed{args.seed}.mp4"
-    if args.command == "race" and args.video and args.car_ip not in (None, "127.0.0.1", "localhost"):
+    if args.command in DRIVES and args.video and args.car_ip not in (None, "127.0.0.1", "localhost"):
         # A recorded video must never steer the real car (a car-day command line with --video added would move it).
         parser.error("--video is a dry run: --car-ip may only be the laptop itself (127.0.0.1)")
-    if args.command == "race" and args.throttle_max is None:
+    if args.command in DRIVES and args.throttle_max is None:
         from src.world.car import THROTTLE_MAX
 
         args.throttle_max = THROTTLE_MAX
-    if args.command == "race" and args.source == "car" and args.decode_threads is None:
+    if args.command in DRIVES and args.source == "car" and args.decode_threads is None:
         from src.world.car import DECODE_THREADS
 
         args.decode_threads = DECODE_THREADS  # filled in here so the meta file always says which count a race used
-    if args.command in ("sim", "race") and args.pilot.startswith("trial"):
+    if args.command in ("sim", *DRIVES) and args.pilot.startswith("trial"):
         if args.turn_gas is not None or args.dead_zone is not None:  # they would be ignored, but be in the file name
             parser.error(f"--pilot {args.pilot} does not take --turn-gas or --dead-zone")
-    if args.command == "race" and args.source == "car" and args.pilot in ("real", "trial-eyes"):
+    if args.command in DRIVES and args.source == "car" and args.pilot in ("real", "trial-eyes"):
         check_real_pilot_on_car(parser, args)  # trial-eyes drives with the real controller: same rules
-    if args.command == "race" and args.source == "car" and args.pilot == "trial":
+    if args.command in DRIVES and args.source == "car" and args.pilot == "trial":
         check_trial_pilot_on_car(parser, args)
     if args.command == "race" and args.source == "sim" and args.max_frames is None:
         args.max_frames = SIM_MAX_FRAMES
@@ -350,18 +367,14 @@ def car_pilot(kind: str, turn_gas: float | None = None, dead_zone: float | None 
     return pilot_with_options(config, turn_gas, dead_zone)
 
 
-def run_race_cmd(args: argparse.Namespace) -> int:
-    """Run one race and record it (D22). Returns the number of frames the pilot processed."""
-    # Imported here, like in run_sim, so `--help` stays fast.
-    from src.world.race import RaceRecorder, run_race
-    from src.world.race_log import RaceMeta, Telemetry, git_state, new_race_dir
-
-    git = git_state(ROOT)  # before the camera opens: git takes a moment
+def open_drive(args: argparse.Namespace):
+    """Pilot, frame source, command sinks and video frame rate for `race` and `dashboard` (sim = None on the car)."""
     if args.source == "sim":
         pilot = sim_pilot(args)
     else:
         pilot = car_pilot(args.pilot, args.turn_gas, args.dead_zone)
     pilot.set_max_speed(args.speed)
+    sim = None
     if args.source == "sim":
         from src.world.sim.simulator import SimCommandSink, SimFrameSource, Simulator
 
@@ -391,12 +404,91 @@ def run_race_cmd(args: argparse.Namespace) -> int:
         # use car.CAR_STREAM_FPS to play at real speed. The summary line at the end shows the rate of the race itself.
         fps = source.fps if args.video else car.CAR_STREAM_FPS
         reported = source.fps
-        source = TimeLimitedSource(source, CAR_RACE_SECONDS)  # always on the car; --max-frames can only end earlier
         print(f"fps={fps:g} ({'video file: its own rate' if args.video else f'measured camera rate; the stream reports {reported:g}'}). On car day compare with the camera rate in the last line.")
         # A --video dry run must not drive the real car (the laptop may be on the car WiFi): default to the laptop itself.
         default_ip = "127.0.0.1" if args.video else car.CAR_IP
         sinks = [car.CarCommandSink(args.car_ip or default_ip, args.car_port or car.CONTROL_PORT,
                                     throttle_max=args.throttle_max)]
+    return pilot, source, sinks, fps, sim
+
+
+def run_dashboard(args: argparse.Namespace) -> None:
+    """Serve the control page and drive from it until Ctrl+C or the page's close button."""
+    import threading
+    import webbrowser
+
+    from src.world import car
+    from src.world.dashboard.camera import open_camera
+    from src.world.dashboard.drive import DriveControl
+    from src.world.dashboard.server import DashboardServer, close_older
+    from src.world.dashboard.session import DashboardSession, DriveRecording
+    from src.world.race_log import git_state
+
+    git = git_state(ROOT)
+    if args.source == "car" and args.frame_timeout is None:
+        args.frame_timeout = 0.5  # shorter than a race: a person expects the car to obey at once
+    if close_older(args.port):
+        print("closed the older dashboard")
+    live = args.source == "car" and not args.video
+    if live:
+        pilot = car_pilot(args.pilot, args.turn_gas, args.dead_zone)
+        pilot.set_max_speed(args.speed)
+        sinks = [car.CarCommandSink(args.car_ip or car.CAR_IP, args.car_port or car.CONTROL_PORT, throttle_max=args.throttle_max)]
+        fps = car.CAR_STREAM_FPS
+
+        def open_source():  # in the background and again after a loss, so the page opens even when the car is off
+            return open_camera(args.frame_timeout, args.decode_threads)
+    else:
+        pilot, source, sinks, fps, sim = open_drive(args)
+
+        def open_source():
+            return source
+    options = {key: value for key, value in vars(args).items() if not (args.source == "car" and key in SIM_OPTIONS)}
+    options["video"] = Path(args.video) if args.video else None
+    throttle_max = args.throttle_max if args.source == "car" or args.car == "real" else None
+
+    def record(mode: str, speed: int):
+        return DriveRecording(args.out, mode, speed, fps, pilot, throttle_max, options, git)
+
+    session = DashboardSession(
+        open_source, pilot, sinks, DriveControl(manual_speed=min(args.speed, 30)), speed=args.speed, reconnect=live,
+        record=None if args.no_record else record,
+        urgent_sink=sinks[0] if isinstance(sinks[0], car.CarCommandSink) else None,
+        pace_s=1 / fps if args.source == "sim" else 0.0)
+    try:
+        server = DashboardServer(session, args.port, info={"source": args.source, "pilot": args.pilot or "default",
+                                                           "auto_speed": args.speed})
+    except OSError as error:
+        for sink in sinks:
+            sink.close()
+        raise ConnectionError(f"cannot open port {args.port} (another program uses it; try --port 8001): {error}") from error
+    loop = threading.Thread(target=session.run, name="dashboard-loop")
+    loop.start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"dashboard: {url}  (close it with the button on the page or Ctrl+C)")
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever(poll_interval=0.2)
+    except KeyboardInterrupt:
+        print("dashboard stopped by Ctrl+C")
+    finally:
+        session.stop("dashboard closed")
+        session.close()
+        loop.join()
+        server.server_close()
+
+
+def run_race_cmd(args: argparse.Namespace) -> int:
+    """Run one race and record it (D22). Returns the number of frames the pilot processed."""
+    # Imported here, like in run_sim, so `--help` stays fast.
+    from src.world.race import RaceRecorder, run_race
+    from src.world.race_log import RaceMeta, Telemetry, git_state, new_race_dir
+
+    git = git_state(ROOT)  # before the camera opens: git takes a moment
+    pilot, source, sinks, fps, sim = open_drive(args)
+    if args.source == "car":
+        source = TimeLimitedSource(source, CAR_RACE_SECONDS)  # always on the car; --max-frames can only end earlier
     # One folder per race, files named like it: <date>_<name>/<date>_<name>.csv, ..._original.mp4, ..._overlay.mp4,
     # ..._telemetry.csv, ..._meta.json (D22). A name used before gets _2, so no race is overwritten.
     folder = new_race_dir(args.out, f"{date.today().isoformat()}_{args.name}")
@@ -468,6 +560,8 @@ def dispatch(args: argparse.Namespace):
         return run_sim(args)
     if args.command == "race":
         return run_race_cmd(args)
+    if args.command == "dashboard":
+        return run_dashboard(args)
     if args.command == "probe":
         from src.world import car
 
