@@ -16,8 +16,9 @@ from src.pilot.trial.lab_detector import LabConfig, LabDetector
 
 SCAN, TRACK, MEMORY, RECOVER, STOPPED = "SCAN", "TRACK", "MEMORY", "RECOVER", "STOPPED"
 
-# Read from the recording (its map unit "P" is about 4.5 cm: ESTIMATE from the road width and dash spacing in it).
-LOOK_CM, LOOK_TIGHT_CM = 2.0 * 4.5, 1.4 * 4.5  # look-ahead on straights / in tight bends
+# Look-ahead on straights / in tight bends, cm. Longer than the recording's 9 / 6.3: with those, a car a little inside
+# a bend turned hard the other way and left the road (runs back4-back6). Chosen in the simulator (ESTIMATE).
+LOOK_CM, LOOK_TIGHT_CM = 12.0, 8.4
 SPEED_TRACK, SPEED_TURN = 40, 56  # % at straight / full lock: bytes 0x95 / 0x98 with --throttle-max 0xA0
 WHEEL_RATE = 500.0  # wheel points per second (ESTIMATE; the recording's wheel moves about twice as fast as ours)
 LATENCY_S = 0.20  # MEASURED 2026-12-23: 0.12-0.21 s on d1-d3 after the decoder fix

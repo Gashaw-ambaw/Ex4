@@ -1,11 +1,13 @@
 """Tests for the trial pilot: pure pursuit on the dashes, dash memory, and the SCAN/TRACK/MEMORY/RECOVER/STOPPED states."""
 
+import math
+
 import numpy as np
 import pytest
 
 from src.common import Frame
 from src.pilot.lane_detector import LaneEstimate
-from src.pilot.trial.trial_pilot import TrialEyesPilot, TrialPilot, _curvature, _wheel_for
+from src.pilot.trial.trial_pilot import TrialEyesPilot, TrialPilot, _curvature, _target, _wheel_for
 from src.world.sim.measured_car import MeasuredParams, MeasuredVehicle
 from tests.pilot.trial_helpers import CAM, bend, floor_image, straight
 
@@ -117,6 +119,16 @@ def test_the_pilot_steers_with_the_same_model_as_the_measured_car():
     assert _curvature(0) == pytest.approx(-1 / 13.6)  # full left = byte 0x30, MEASURED 2026-12-24
     for wheel in (0, 5, 20, 35, 60, 80, 100):
         assert _wheel_for(_curvature(wheel)) == pytest.approx(wheel, abs=0.01)
+
+
+@pytest.mark.parametrize("side", [-1, 1], ids=["left", "right"])
+def test_a_car_a_little_inside_a_bend_keeps_turning_with_it(side):
+    # Car runs back4-back6: 1.5 cm inside, a near target threw the wheel to the other side just before the bend tightens.
+    radius, inside = 20.0, 1.5  # cm
+    angles = [2.0 * i / radius for i in range(1, 10)]  # a dash point every 2 cm of the bend
+    path = [(radius * math.sin(a), side * (radius * (1 - math.cos(a)) - inside)) for a in angles]
+    _, right = _target(path)
+    assert side * right > 0  # the point to steer at is still on the side of the bend
 
 
 # --- found by the code review ---
