@@ -53,8 +53,7 @@ the car picked up by hand, camera shake / motion blur, other parts of the track 
 All numbers are fields of `LaneDetectorConfig` with comments (one place to tune, D3, R6).
 
 Other files: `overlay.py` (yellow polyline, green text with black outline top-right, red "LINE LOST",
-small status line), `placeholder_pilot.py` (`Pilot` of the contract; wheel = 50 + 50 × offset of the
-line at 80 % of the height; speed 40 %, 20 % while lost, last wheel kept), `video_source.py`
+small status line), `video_source.py`
 (`FrameSource` reading every frame of a file), `overlay_video.py` (script).
 
 Run: `python -m src.pilot.overlay_video` (macOS and Windows) → `outputs/overlay/<name>_overlay.mp4`
@@ -62,7 +61,7 @@ and `<name>_frames.csv` (frame, time, line_found, confidence, wheel, speed, pilo
 
 ## Numbers (MacBook, Python 3, OpenCV 5.1, 2026-12-02)
 
-"pilot ms" = detection + placeholder control for one 848x478 frame; overlay drawing is ~0.13 ms more.
+"pilot ms" = detection + placeholder control (a proportional stand-in, removed 2026-12-28) for one 848x478 frame; overlay drawing is ~0.13 ms more.
 End-to-end (decode + pilot + overlay, no writing): ~1 250 frames/s on videos 5 and 8.
 
 | Video | Frames | Line found | Pilot ms mean / p95 / max | Lost frames |

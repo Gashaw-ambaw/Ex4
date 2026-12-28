@@ -1,5 +1,5 @@
-"""Trial pilots. TrialPilot: the trial detector, pure pursuit with the values read from the recording, dash memory
-and recovery states. TrialEyesPilot: the trial detector with our current controller, to compare the vision alone."""
+"""Trial pilot, the default: the trial detector, pure pursuit with the values read from the recording, dash memory
+and recovery states."""
 
 from __future__ import annotations
 
@@ -8,9 +8,8 @@ import math
 import numpy as np
 
 from src.common import Command, Frame, Pilot, PilotOutput
-from src.pilot.controller import LaneController
 from src.pilot.ground import CameraModel
-from src.pilot.lane_pilot import REAL_CAR_CONTROL, real_car_config
+from src.pilot.lane_pilot import REAL_CAR_CONTROL
 from src.pilot.trial.dash_memory import DashMemory
 from src.pilot.trial.lab_detector import LabConfig, LabDetector
 
@@ -173,24 +172,3 @@ class TrialPilot(Pilot):
         command = Command(wheel=int(round(self._wheel)), speed=int(round(self._speed)))
         self._sent.append((self._last_t, _curvature(command.wheel)))
         return PilotOutput(command, est.points, est.found)
-
-
-class TrialEyesPilot(Pilot):
-    """The trial detector with the current real-car controller, unchanged."""
-
-    def __init__(self, camera: CameraModel | None = None, detector: LabConfig | None = None) -> None:
-        camera = camera or CameraModel()
-        self.detector = LabDetector(detector or LabConfig(), camera)
-        self.controller = LaneController(real_car_config(camera).controller)
-
-    def reset(self) -> None:
-        self.detector.reset()
-        self.controller.reset()
-
-    def set_max_speed(self, percent: float) -> None:
-        self.controller.set_max_speed(percent)
-
-    def process(self, frame: Frame) -> PilotOutput:
-        h, w = frame.image.shape[:2]
-        est = self.detector.detect(frame.image)
-        return PilotOutput(self.controller.update(est, frame.timestamp, w, h), est.points, est.found)

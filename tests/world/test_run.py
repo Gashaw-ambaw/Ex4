@@ -57,7 +57,7 @@ def test_race_csv_sink_comes_after_the_car_sink(tmp_path, monkeypatch):
 
 
 def test_race_default_name_has_speed_and_seed():
-    args = run.parse_args(["race", "--source", "sim", "--speed", "15", "--seed", "2"])
+    args = run.parse_args(["race", "--source", "sim", "--pilot", "default", "--speed", "15", "--seed", "2"])
     assert args.name == "sim_s15_seed2" and args.out.name == "races"
 
 
@@ -74,7 +74,7 @@ def test_race_on_the_car_path_with_a_video_file_and_a_local_receiver(tmp_path):
     rx.bind(("127.0.0.1", 0))
     rx.settimeout(1.0)
     out = tmp_path / "races"
-    frames = run.main(["race", "--source", "car", "--video", str(video), "--car-ip", "127.0.0.1",
+    frames = run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-ip", "127.0.0.1",
                        "--car-port", str(rx.getsockname()[1]), "--name", "t", "--out", str(out)])
     packets = []
     try:
@@ -92,12 +92,12 @@ def test_race_on_the_car_path_with_a_video_file_and_a_local_receiver(tmp_path):
 
 
 def test_race_car_default_name_has_speed():
-    args = run.parse_args(["race", "--source", "car", "--speed", "10"])
+    args = run.parse_args(["race", "--source", "car", "--pilot", "default", "--speed", "10"])
     assert args.name == "car_s10"
 
 
 def test_sim_default_file_name_has_speed_and_seed():
-    args = run.parse_args(["sim", "--speed", "15", "--seed", "2"])
+    args = run.parse_args(["sim", "--pilot", "default", "--speed", "15", "--seed", "2"])
     assert args.out.name == "demo_s15_seed2.mp4" and args.out.parent.name == "sim"
 
 
@@ -162,16 +162,16 @@ def test_video_dry_run_never_sends_to_the_car_ip(tmp_path, monkeypatch):
         return real_sink("127.0.0.1", 9, 0)  # port 9 (discard): nothing listens
 
     monkeypatch.setattr(car, "CarCommandSink", spy)
-    run.main(["race", "--source", "car", "--video", str(video), "--max-frames", "2", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--max-frames", "2", "--out", str(tmp_path)])
     assert addresses == ["127.0.0.1"]  # no --car-ip with --video: the laptop itself, never the real car
 
 
 def test_race_throttle_max_is_hex_with_the_measured_default():
-    assert run.parse_args(["race", "--source", "car"]).throttle_max == 0x96
-    assert run.parse_args(["race", "--source", "car", "--throttle-max", "0xA0"]).throttle_max == 0xA0
+    assert run.parse_args(["race", "--source", "car", "--pilot", "default"]).throttle_max == 0x96
+    assert run.parse_args(["race", "--source", "car", "--pilot", "default", "--throttle-max", "0xA0"]).throttle_max == 0xA0
     # The edges of the range are accepted (an off-by-one range would fail here).
-    assert run.parse_args(["race", "--source", "car", "--throttle-max", "0x8E"]).throttle_max == 0x8E
-    assert run.parse_args(["race", "--source", "car", "--throttle-max", "0xC0"]).throttle_max == 0xC0
+    assert run.parse_args(["race", "--source", "car", "--pilot", "default", "--throttle-max", "0x8E"]).throttle_max == 0x8E
+    assert run.parse_args(["race", "--source", "car", "--pilot", "default", "--throttle-max", "0xC0"]).throttle_max == 0xC0
 
 
 @pytest.mark.parametrize("value", ["96", "0x8D", "0xC1"])  # decimal, below MIN_MOVE, above the probe limit
@@ -208,7 +208,7 @@ def test_race_car_sink_gets_the_throttle_max(tmp_path, monkeypatch):
     video = tmp_path / "v.mp4"
     write_video(video, 20)
     seen = spy_race(monkeypatch)
-    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--throttle-max", "0xA0",
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-port", "9", "--throttle-max", "0xA0",
               "--out", str(tmp_path)])
     assert seen["sinks"][0].throttle_max == 0xA0
 
@@ -217,7 +217,7 @@ def test_race_car_fps_comes_from_the_stream(tmp_path, monkeypatch):
     video = tmp_path / "v.mp4"
     write_video(video, 30)
     seen = spy_race(monkeypatch)
-    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
     assert seen["recorder"].fps == 30
     assert seen["source"].pace_fps == 30  # the file is played at its own rate, like a camera
 
@@ -228,7 +228,7 @@ def test_race_car_pilot_uses_one_camera_with_the_measured_pitch(tmp_path, monkey
     video = tmp_path / "v.mp4"
     write_video(video, 20)
     seen = spy_race(monkeypatch)
-    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
     cfg = seen["pilot"].config
     assert cfg.detector.camera is cfg.controller.camera  # detector and controller see the same floor
     assert cfg.detector.camera.pitch_deg == car.CAR_CAMERA_PITCH_DEG
@@ -275,7 +275,7 @@ def test_race_car_default_pilot_still_takes_the_dead_zone(tmp_path, monkeypatch)
     video = tmp_path / "v.mp4"
     write_video(video, 20)
     seen = spy_race(monkeypatch)
-    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--dead-zone", "5",
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-port", "9", "--dead-zone", "5",
               "--out", str(tmp_path)])
     controller = seen["pilot"].config.controller
     assert (controller.dead_zone_left, controller.dead_zone_right) == (5, 5)
@@ -296,7 +296,7 @@ def test_race_car_frame_timeout_reaches_the_camera(tmp_path, monkeypatch):
     video = tmp_path / "v.mp4"
     write_video(video, 20)
     seen = spy_race(monkeypatch)
-    command = ["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)]
+    command = ["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)]
     run.main(command)
     assert seen["source"].timeout_s == car.FRAME_TIMEOUT_S  # without the option: D41's 1.0 s
     run.main([*command, "--frame-timeout", "3"])
@@ -327,16 +327,16 @@ def test_race_sim_pilot_keeps_the_default_camera(tmp_path, monkeypatch):
     from src.pilot.ground import CameraModel
 
     seen = spy_race(monkeypatch)
-    run.main(["race", "--source", "sim", "--out", str(tmp_path)])
+    run.main(["race", "--source", "sim", "--pilot", "default", "--out", str(tmp_path)])
     assert seen["pilot"].config.detector.camera.pitch_deg == CameraModel().pitch_deg
 
 
 def test_video_dry_run_refuses_the_real_car_ip():
     # A recorded video must never steer the real car: copy a car-day command line, add --video, the car would move.
     with pytest.raises(SystemExit):
-        run.parse_args(["race", "--source", "car", "--video", "x.mp4", "--car-ip", "172.16.11.1"])
-    run.parse_args(["race", "--source", "car", "--video", "x.mp4", "--car-ip", "127.0.0.1"])  # the laptop itself is fine
-    run.parse_args(["race", "--source", "car", "--car-ip", "172.16.11.1"])  # the real car without --video is the real race
+        run.parse_args(["race", "--source", "car", "--pilot", "default", "--video", "x.mp4", "--car-ip", "172.16.11.1"])
+    run.parse_args(["race", "--source", "car", "--pilot", "default", "--video", "x.mp4", "--car-ip", "127.0.0.1"])  # the laptop itself is fine
+    run.parse_args(["race", "--source", "car", "--pilot", "default", "--car-ip", "172.16.11.1"])  # the real car without --video is the real race
 
 
 @pytest.mark.parametrize("port", ["0", "-1", "65536"])
@@ -351,13 +351,13 @@ def test_race_prints_the_fps_it_uses(tmp_path, monkeypatch, capsys):
     video = tmp_path / "v.mp4"
     write_video(video, 30)
     spy_race(monkeypatch)
-    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
     assert "fps=30" in capsys.readouterr().out  # on car day: compare with the real rate (frames / seconds)
 
 
 def test_video_that_does_not_exist_gives_a_clean_error(tmp_path, capsys):
     with pytest.raises(SystemExit) as stop:
-        run.main(["race", "--source", "car", "--video", str(tmp_path / "missing.mp4"), "--car-port", "9",
+        run.main(["race", "--source", "car", "--pilot", "default", "--video", str(tmp_path / "missing.mp4"), "--car-port", "9",
                   "--out", str(tmp_path)])
     assert stop.value.code == 2 and "cannot open" in capsys.readouterr().err
 
@@ -365,7 +365,7 @@ def test_video_that_does_not_exist_gives_a_clean_error(tmp_path, capsys):
 def test_race_prints_why_it_ended(tmp_path, capsys):
     video = tmp_path / "v.mp4"
     write_video(video, 30)
-    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)])
     assert "race ended: end of stream (STOP sent)" in capsys.readouterr().out
 
 
@@ -386,7 +386,7 @@ def test_ctrl_c_in_a_car_race_still_prints_the_summary_without_a_stack_trace(tmp
     monkeypatch.setattr(race, "run_race", interrupted_race)
     video = tmp_path / "v.mp4"
     write_video(video, 30)
-    frames = run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--name", "c", "--out", str(tmp_path)])
+    frames = run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-port", "9", "--name", "c", "--out", str(tmp_path)])
     out = capsys.readouterr().out
     assert frames == 4 and "race stopped by Ctrl+C" in out
     assert "recorder: processed 4" in out  # the summary is the reason for this test: it was missing after Ctrl+C
@@ -423,7 +423,7 @@ def test_ctrl_c_in_a_car_race_closes_the_car_sink_again_so_the_car_gets_stop(tmp
     monkeypatch.setattr(race, "run_race", cut_race)
     video = tmp_path / "v.mp4"
     write_video(video, 30)
-    run.main(["race", "--source", "car", "--video", str(video), "--name", "c2", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--name", "c2", "--out", str(tmp_path)])
     assert FakeCarSink.instances[0].close_calls == 2  # run.py tried again; close() does nothing when STOP already went out
 
 
@@ -439,7 +439,7 @@ def test_ctrl_c_does_not_hide_the_error_that_was_already_on_its_way(tmp_path, mo
     monkeypatch.setattr(race, "run_race", buggy_race)
     video = tmp_path / "v.mp4"
     write_video(video, 30)
-    run.main(["race", "--source", "car", "--video", str(video), "--car-port", "9", "--name", "c3", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--car-port", "9", "--name", "c3", "--out", str(tmp_path)])
     captured = capsys.readouterr()
     assert "pilot bug" in captured.err and "race stopped by Ctrl+C" in captured.out
 
@@ -449,26 +449,34 @@ def test_ctrl_c_does_not_hide_the_error_that_was_already_on_its_way(tmp_path, mo
 
 def test_sim_options_default_to_todays_setup():
     args = run.parse_args(["sim"])
-    assert (args.track, args.car, args.pilot) == ("k6", "stock", "default")
-    assert args.out.name == "demo_s15_seed1.mp4"  # the name of the demo does not change
+    assert (args.track, args.car, args.pilot) == ("k6", "stock", "trial")
+    assert args.out.name == "demo_trial_s15_seed1.mp4"
+
+
+def test_the_trial_pilot_is_the_default_and_the_car_still_needs_its_settings(capsys):
+    car = ["race", "--source", "car"]
+    with pytest.raises(SystemExit):  # speed 15 and byte 0x96 by default: refused, the car does not move
+        run.parse_args(car)
+    assert "--pilot trial needs" in capsys.readouterr().err
+    assert run.parse_args([*car, "--speed", "56", "--throttle-max", "0xA0"]).pilot == "trial"
 
 
 def test_sim_file_names_say_what_was_changed():
     options = ["--track", "track1", "--car", "real", "--pilot", "real"]
-    assert run.parse_args(["sim", *options]).out.name == "demo_track1_realcar_realpilot_s15_seed1.mp4"
-    assert run.parse_args(["race", "--source", "sim", *options]).name == "sim_track1_realcar_realpilot_s15_seed1"
+    assert run.parse_args(["sim", "--pilot", "default", *options]).out.name == "demo_track1_realcar_realpilot_s15_seed1.mp4"
+    assert run.parse_args(["race", "--source", "sim", "--pilot", "default", *options]).name == "sim_track1_realcar_realpilot_s15_seed1"
     options = ["--delay-ms", "400", "--dead-zone", "5", "--turn-loss", "0.5"]
-    assert run.parse_args(["sim", *options]).out.name == "demo_d400_dz5_loss0.5_s15_seed1.mp4"
+    assert run.parse_args(["sim", "--pilot", "default", *options]).out.name == "demo_d400_dz5_loss0.5_s15_seed1.mp4"
 
 
 def test_file_names_say_a_changed_throttle_max():
     # Without the tag, two runs with different values write over each other's files.
     real = ["--car", "real", "--throttle-max"]
-    assert run.parse_args(["sim", *real, "0xA0"]).out.name == "demo_realcar_tmA0_s15_seed1.mp4"
-    assert run.parse_args(["sim", *real, "0x96"]).out.name == "demo_realcar_s15_seed1.mp4"  # 0x96 is the default
-    assert run.parse_args(["race", "--source", "sim", *real, "0xA0"]).name == "sim_realcar_tmA0_s15_seed1"
-    assert run.parse_args(["race", "--source", "car", "--throttle-max", "0xA0"]).name == "car_s15_tmA0"
-    assert run.parse_args(["race", "--source", "car"]).name == "car_s15"
+    assert run.parse_args(["sim", "--pilot", "default", *real, "0xA0"]).out.name == "demo_realcar_tmA0_s15_seed1.mp4"
+    assert run.parse_args(["sim", "--pilot", "default", *real, "0x96"]).out.name == "demo_realcar_s15_seed1.mp4"  # 0x96 is the default
+    assert run.parse_args(["race", "--source", "sim", "--pilot", "default", *real, "0xA0"]).name == "sim_realcar_tmA0_s15_seed1"
+    assert run.parse_args(["race", "--source", "car", "--pilot", "default", "--throttle-max", "0xA0"]).name == "car_s15_tmA0"
+    assert run.parse_args(["race", "--source", "car", "--pilot", "default"]).name == "car_s15"
 
 
 def test_unknown_track_is_rejected_with_the_list_of_tracks(capsys):
@@ -530,7 +538,7 @@ def test_sim_builds_the_chosen_track_car_and_pilot(tmp_path, monkeypatch):
 
 def test_sim_stock_car_takes_dead_zone_for_the_pilot_and_turn_loss_for_the_car(tmp_path, monkeypatch):
     seen = spy_demo(monkeypatch)
-    run.main(["sim", "--dead-zone", "5", "--turn-loss", "0.3", "--out", str(tmp_path / "x.mp4")])
+    run.main(["sim", "--pilot", "default", "--dead-zone", "5", "--turn-loss", "0.3", "--out", str(tmp_path / "x.mp4")])
     assert seen["pilot"].config.controller.dead_zone_left == 5
     assert (seen["params"].steer_dead_zone, seen["params"].turn_speed_loss) == (0.0, 0.3)
 
@@ -595,7 +603,7 @@ def test_car_race_has_no_frame_count_limit_by_default(tmp_path, monkeypatch):
     seen = spy_race(monkeypatch)
     video = tmp_path / "cam.mp4"
     write_video(video, 25)
-    run.main(["race", "--source", "car", "--video", str(video), "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--out", str(tmp_path)])
     assert seen["max_frames"] is None
     assert isinstance(seen["source"], run.TimeLimitedSource)
 
@@ -604,7 +612,7 @@ def test_a_max_frames_on_the_car_keeps_the_60_s_stop(tmp_path, monkeypatch):
     seen = spy_race(monkeypatch)
     video = tmp_path / "cam.mp4"
     write_video(video, 25)
-    run.main(["race", "--source", "car", "--video", str(video), "--max-frames", "5000", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--max-frames", "5000", "--out", str(tmp_path)])
     assert seen["max_frames"] == 5000  # it can only end the race earlier
     assert isinstance(seen["source"], run.TimeLimitedSource)
 
@@ -624,15 +632,15 @@ def test_empty_video_and_out_of_range_numbers_are_rejected(args):
 
 
 def test_the_edges_of_speed_and_probe_seconds_are_accepted():
-    assert run.parse_args(["race", "--source", "car", "--speed", "100"]).speed == 100
-    assert run.parse_args(["sim", "--speed", "0"]).speed == 0
+    assert run.parse_args(["race", "--source", "car", "--pilot", "default", "--speed", "100"]).speed == 100
+    assert run.parse_args(["sim", "--pilot", "default", "--speed", "0"]).speed == 0
     assert run.parse_args(["probe", "--throttle", "0x90", "--seconds", "10"]).seconds == 10
 
 
 def test_a_max_frames_given_by_hand_stays_and_sim_keeps_1200(tmp_path):
-    assert run.parse_args(["race", "--source", "car", "--max-frames", "50"]).max_frames == 50
-    assert run.parse_args(["race", "--source", "car"]).max_frames is None
-    assert run.parse_args(["race", "--source", "sim"]).max_frames == 1200
+    assert run.parse_args(["race", "--source", "car", "--pilot", "default", "--max-frames", "50"]).max_frames == 50
+    assert run.parse_args(["race", "--source", "car", "--pilot", "default"]).max_frames is None
+    assert run.parse_args(["race", "--source", "sim", "--pilot", "default"]).max_frames == 1200
 
 
 # --pilot real on the car: A's profile was measured with --throttle-max 0xA0 and never goes below its min_speed.
@@ -660,7 +668,7 @@ def test_real_pilot_on_the_car_accepts_the_measured_settings():
 
 
 def test_the_default_pilot_on_the_car_is_not_checked():
-    run.parse_args(["race", "--source", "car", "--speed", "10", "--dead-zone", "5"])
+    run.parse_args(["race", "--source", "car", "--pilot", "default", "--speed", "10", "--dead-zone", "5"])
 
 
 class FakeStream:
@@ -683,7 +691,7 @@ def test_race_on_the_real_stream_records_at_the_measured_camera_rate(tmp_path, m
 
     monkeypatch.setattr(car, "CarFrameSource", lambda url, timeout_s: FakeStream())
     seen = spy_race(monkeypatch)
-    run.main(["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
     assert seen["recorder"].fps == car.CAR_STREAM_FPS == 25.8
     assert "fps=25.8" in capsys.readouterr().out
 
@@ -694,7 +702,7 @@ def test_race_prints_the_backend_and_the_ffmpeg_options_in_effect(tmp_path, monk
     monkeypatch.setattr(car, "CarFrameSource", lambda url, timeout_s: FakeStream())
     spy_race(monkeypatch)
     monkeypatch.setenv(car.OPTIONS_ENV, "rtsp_transport;tcp|fflags;nobuffer")
-    run.main(["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
     assert "stream backend: FFMPEG; ffmpeg options: rtsp_transport;tcp|fflags;nobuffer" in capsys.readouterr().out
 
 
@@ -713,7 +721,7 @@ def test_race_prints_the_decoder_threads_in_effect(attrs, line, tmp_path, monkey
         setattr(stream, name, value)
     monkeypatch.setattr(car, "CarFrameSource", lambda url, timeout_s: stream)
     spy_race(monkeypatch)
-    run.main(["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
+    run.main(["race", "--source", "car", "--pilot", "default", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path)])
     assert line in capsys.readouterr().out.splitlines()
 
 
@@ -734,7 +742,7 @@ def test_decode_threads_reach_the_camera_the_log_and_the_meta_file(tmp_path, mon
 
     monkeypatch.setattr(car, "CarFrameSource", camera)
     spy_race(monkeypatch)
-    command = ["race", "--source", "car", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path), "--name"]
+    command = ["race", "--source", "car", "--pilot", "default", "--car-ip", "127.0.0.1", "--car-port", "9", "--out", str(tmp_path), "--name"]
     for name, extra, threads in (("one", ["--decode-threads", "1"], 1), ("default", [], 2)):
         run.main([*command, name, *extra])
         assert seen["threads"] == threads
@@ -756,15 +764,14 @@ def trial_args(pilot, speed="56", tmax="0xA0", *extra):
     return ["race", "--source", "car", "--pilot", pilot, "--speed", speed, "--throttle-max", tmax, *extra]
 
 
-@pytest.mark.parametrize("kind,name", [("trial", "TrialPilot"), ("trial-eyes", "TrialEyesPilot")])
-def test_race_car_builds_the_trial_pilot_with_the_car_camera(tmp_path, monkeypatch, kind, name):
+def test_race_car_builds_the_trial_pilot_with_the_car_camera(tmp_path, monkeypatch):
     from src.world import car
 
     video = tmp_path / "v.mp4"
     write_video(video, 12)
     seen = spy_race(monkeypatch)
-    run.main(trial_args(kind, "56", "0xA0", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)))
-    assert type(seen["pilot"]).__name__ == name
+    run.main(trial_args("trial", "56", "0xA0", "--video", str(video), "--car-port", "9", "--out", str(tmp_path)))
+    assert type(seen["pilot"]).__name__ == "TrialPilot"
     assert seen["pilot"].detector.camera.pitch_deg == car.CAR_CAMERA_PITCH_DEG
 
 
@@ -773,9 +780,7 @@ def test_race_car_builds_the_trial_pilot_with_the_car_camera(tmp_path, monkeypat
     trial_args("trial", "40"),                  # the cap would cut the speed it needs in turns
     trial_args("trial", "56", "0xA0", "--turn-gas", "60"),
     trial_args("trial", "56", "0xA0", "--dead-zone", "5"),
-    trial_args("trial-eyes", "30", "0x96"),     # our controller: same rules as --pilot real
-    trial_args("trial-eyes", "20"),
-], ids=["throttle-max", "slow", "turn-gas", "dead-zone", "eyes-throttle-max", "eyes-slow"])
+], ids=["throttle-max", "slow", "turn-gas", "dead-zone"])
 def test_race_car_refuses_wrong_trial_settings(args):
     with pytest.raises(SystemExit):
         run.parse_args(args)
@@ -783,7 +788,6 @@ def test_race_car_refuses_wrong_trial_settings(args):
 
 def test_race_car_default_name_says_the_trial_pilot():
     assert run.parse_args(trial_args("trial")).name == "car_s56_tmA0_trial"
-    assert run.parse_args(trial_args("trial-eyes", "30")).name == "car_s30_tmA0_trialeyes"
 
 
 def test_sim_accepts_the_trial_pilot_with_the_stock_car():
@@ -793,11 +797,9 @@ def test_sim_accepts_the_trial_pilot_with_the_stock_car():
 
 
 @pytest.mark.parametrize("args", [
-    trial_args("trial-eyes", "30", "0xA0", "--turn-gas", "60"),
-    trial_args("trial-eyes", "30", "0xA0", "--dead-zone", "5"),
     ["sim", "--pilot", "trial", "--turn-gas", "60"],
-    ["sim", "--pilot", "trial-eyes", "--dead-zone", "5"],
-], ids=["car-eyes-gas", "car-eyes-dz", "sim-trial-gas", "sim-eyes-dz"])
+    ["sim", "--dead-zone", "5"],  # no --pilot: the trial pilot
+], ids=["sim-trial-gas", "sim-default-dz"])
 def test_options_a_trial_pilot_would_ignore_are_refused(args):
     with pytest.raises(SystemExit):
         run.parse_args(args)

@@ -3,8 +3,8 @@ Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outp
        python run.py race --source sim [--speed 15] [--seed 1] [--max-frames 1200] [--name ...] [--out outputs/races] [SIM]
        Each race gets its own folder <out>/<date>_<name>/ (videos, race CSV, telemetry CSV, meta JSON).
        SIM = [--track k6] [--car stock|real] [--delay-ms ms] [--turn-loss 0..1] [--throttle-max 0x96 (--car real)]
-             [--pilot default|real|trial-eyes|trial] [--turn-gas %] [--dead-zone 5]  (--dead-zone = the pilot's, as on the car)
-       python run.py race --source car [--speed 100] [--pilot default|real] [--turn-gas 60] [--dead-zone 5] [--throttle-max 0x96] [--frame-timeout 1.0] [--decode-threads 1|2] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
+             [--pilot trial|default|real] [--turn-gas %] [--dead-zone 5]  (--dead-zone = the pilot's, as on the car)
+       python run.py race --source car --speed 56 --throttle-max 0xA0 [--pilot trial|default|real] [--turn-gas 60] [--dead-zone 5] [--throttle-max 0x96] [--frame-timeout 1.0] [--decode-threads 1|2] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
        python run.py dashboard --source sim|car [the same options]  (web page: auto, or manual with W A S D; not for the race)
        python run.py probe --throttle 0x90 [--steer 0x80] [--seconds 2] [--car-ip ...] [--car-port ...]  (car day)"""
 
@@ -125,8 +125,8 @@ SIM_OPTIONS = ("track", "car", "delay_ms", "turn_loss")
 def add_sim_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--track", type=track_arg, default=None, help="simulator track, any built one (default k6)")
     parser.add_argument("--car", choices=["stock", "real"], default=None, help="simulated car (default stock)")
-    parser.add_argument("--pilot", choices=["default", "real", "trial-eyes", "trial"], default=None,
-                        help="A's pilot settings, or the trial pilots of src/pilot/trial (default: default)")
+    parser.add_argument("--pilot", choices=["trial", "default", "real"], default=None,
+                        help="trial (default, src/pilot/trial), or the older LanePilot: default, real (its car settings)")
     parser.add_argument("--delay-ms", type=number_arg(int, 0), default=None, help="command delay, ms")
     parser.add_argument("--dead-zone", type=number_arg(float, 0, 49), default=None, help="the pilot's dead-zone compensation, wheel points")
     parser.add_argument("--turn-gas", type=number_arg(float, 0, 100), default=None,
@@ -146,7 +146,7 @@ def sim_tag(args: argparse.Namespace) -> str:
 
         parts.append("" if args.throttle_max == THROTTLE_MAX else f"tm{args.throttle_max:X}")
     parts.append("realpilot" if args.pilot == "real" else "")
-    parts.append(args.pilot.replace("-", "") if args.pilot and args.pilot.startswith("trial") else "")
+    parts.append("trial" if args.pilot == "trial" else "")
     parts.append("" if args.turn_gas is None else f"gas{args.turn_gas:g}")
     return "".join(f"_{p}" for p in parts if p)
 
@@ -175,7 +175,7 @@ def check_real_pilot_on_car(parser: argparse.ArgumentParser, args: argparse.Name
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Ex4 entry point (D28).")
     sub = parser.add_subparsers(dest="command", required=True)
-    sim = sub.add_parser("sim", help="drive LanePilot in the simulator and record a demo video")
+    sim = sub.add_parser("sim", help="drive the pilot in the simulator and record a demo video")
     sim.add_argument("--speed", type=number_arg(int, 0, 100), default=15, help="max speed in %% (default 15)")
     sim.add_argument("--seed", type=int, default=1, help="image noise seed (default 1)")
     sim.add_argument("--max-frames", type=int, default=1200, help="1200 = 60 s at 20 Hz (default)")
@@ -230,7 +230,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         in_sim = args.command == "sim" or args.source == "sim"
         if in_sim and args.car != "real" and args.throttle_max is not None:
             parser.error("--throttle-max works only with --car real in the simulator")  # the stock car has no bytes
-        args.track, args.car, args.pilot = args.track or "k6", args.car or "stock", args.pilot or "default"
+        args.track, args.car, args.pilot = args.track or "k6", args.car or "stock", args.pilot or "trial"
     # Default names, filled in after parsing because they depend on speed, seed and the simulator options.
     if args.command == "sim" and args.out is None:
         args.out = SIM_OUT / f"demo{sim_tag(args)}_s{args.speed}_seed{args.seed}.mp4"
@@ -245,11 +245,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         from src.world.car import DECODE_THREADS
 
         args.decode_threads = DECODE_THREADS  # filled in here so the meta file always says which count a race used
-    if args.command in ("sim", *DRIVES) and args.pilot.startswith("trial"):
+    if args.command in ("sim", *DRIVES) and args.pilot == "trial":
         if args.turn_gas is not None or args.dead_zone is not None:  # they would be ignored, but be in the file name
             parser.error(f"--pilot {args.pilot} does not take --turn-gas or --dead-zone")
-    if args.command in DRIVES and args.source == "car" and args.pilot in ("real", "trial-eyes"):
-        check_real_pilot_on_car(parser, args)  # trial-eyes drives with the real controller: same rules
+    if args.command in DRIVES and args.source == "car" and args.pilot == "real":
+        check_real_pilot_on_car(parser, args)
     if args.command in DRIVES and args.source == "car" and args.pilot == "trial":
         check_trial_pilot_on_car(parser, args)
     if args.command == "race" and args.source == "sim" and args.max_frames is None:
@@ -305,15 +305,15 @@ def pilot_with_options(config, turn_gas: float | None = None, dead_zone: float |
 
 
 def sim_pilot(args: argparse.Namespace):
-    """A's pilot for the simulator. The measured car is drawn with the car's camera, so it gets the car pilot."""
+    """The pilot for the simulator. The measured car is drawn with the car's camera, so it gets the car pilot."""
     if args.car == "real":
         return car_pilot(args.pilot, args.turn_gas, args.dead_zone)
     from src.pilot.ground import CameraModel
 
     from src.pilot.lane_pilot import LanePilotConfig, real_car_config
 
-    if args.pilot.startswith("trial"):
-        return trial_pilot(args.pilot, CameraModel())
+    if args.pilot == "trial":
+        return trial_pilot(CameraModel())
     # The stock car keeps the default camera: its simulator draws with that pitch, not the car's (D40).
     config = real_car_config(CameraModel()) if args.pilot == "real" else LanePilotConfig()
     return pilot_with_options(config, args.turn_gas, args.dead_zone)
@@ -341,16 +341,16 @@ def run_sim(args: argparse.Namespace):
     return score
 
 
-def trial_pilot(kind: str, camera):
-    """The experimental pilots: "trial" = new vision and control, "trial-eyes" = new vision, current control."""
-    from src.pilot.trial.trial_pilot import TrialEyesPilot, TrialPilot
+def trial_pilot(camera):
+    """The final pilot (src/pilot/trial/)."""
+    from src.pilot.trial.trial_pilot import TrialPilot
 
-    return (TrialPilot if kind == "trial" else TrialEyesPilot)(camera)
+    return TrialPilot(camera)
 
 
 def car_pilot(kind: str, turn_gas: float | None = None, dead_zone: float | None = None):
-    """LanePilot with the car camera pitch measured on car day. One camera object for the detector AND the controller,
-    so both project the image onto the same floor. kind "real" = A's real-car settings (opt-in), else the defaults."""
+    """The pilot with the car camera pitch measured on car day. One camera object for the detector AND the controller,
+    so both project the image onto the same floor. kind "trial" = TrialPilot; "real" / "default" = LanePilot settings."""
     from src.pilot.controller import ControllerConfig
     from src.pilot.ground import CameraModel
     from src.pilot.lane_detector import LaneDetectorConfig
@@ -358,8 +358,8 @@ def car_pilot(kind: str, turn_gas: float | None = None, dead_zone: float | None 
     from src.world import car
 
     cam = CameraModel(pitch_deg=car.CAR_CAMERA_PITCH_DEG)
-    if kind.startswith("trial"):
-        return trial_pilot(kind, cam)
+    if kind == "trial":
+        return trial_pilot(cam)
     if kind == "real":
         config = real_car_config(cam)
     else:
@@ -456,7 +456,7 @@ def run_dashboard(args: argparse.Namespace) -> None:
         urgent_sink=sinks[0] if isinstance(sinks[0], car.CarCommandSink) else None,
         pace_s=1 / fps if args.source == "sim" else 0.0)
     try:
-        server = DashboardServer(session, args.port, info={"source": args.source, "pilot": args.pilot or "default",
+        server = DashboardServer(session, args.port, info={"source": args.source, "pilot": args.pilot,
                                                            "auto_speed": args.speed})
     except OSError as error:
         for sink in sinks:

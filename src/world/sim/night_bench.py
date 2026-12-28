@@ -1,4 +1,4 @@
-"""Night benchmark: one fixed, repeatable score for the pilot, used before and after every fix (docs/night_report.md).
+"""Night benchmark: one fixed, repeatable score for the pilot, used before and after every fix (docs/benchmark.md).
 Simulator: seeds 1..5 per suite. Videos: the recorded real races replayed through the real-car detector (no driving)."""
 
 from __future__ import annotations

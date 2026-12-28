@@ -5,7 +5,6 @@ Usage (from the repository root, macOS and Windows):
     python -m src.pilot.overlay_video                      # every video in data/videos/
     python -m src.pilot.overlay_video data/videos/4.mp4    # one video
     python -m src.pilot.overlay_video --show               # also show a window (press q to stop)
-    python -m src.pilot.overlay_video --pilot placeholder  # old proportional pilot (comparison)
 
 For each video it writes ``outputs/overlay/<name>_overlay.mp4`` and ``<name>_frames.csv``
 (per-frame detection result and processing time) and prints a short summary:
@@ -27,13 +26,11 @@ import numpy as np
 from src.common import Pilot
 from src.pilot.lane_pilot import LanePilot
 from src.pilot.overlay import draw_overlay
-from src.pilot.placeholder_pilot import PlaceholderPilot
 from src.pilot.video_source import VideoFileSource
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_VIDEOS = ROOT / "data" / "videos"
 DEFAULT_OUT = ROOT / "outputs" / "overlay"
-PILOTS = {"lane": LanePilot, "placeholder": PlaceholderPilot}
 
 
 @dataclass
@@ -49,7 +46,7 @@ class VideoStats:
     speeds: list[int] = field(default_factory=list)
 
     def command_summary(self) -> str:
-        """Smoothness and speed of the commands (the placeholder pilot had 26-44 jumps > 20 points)."""
+        """Smoothness and speed of the commands (the first, proportional pilot had 26-44 jumps > 20 points)."""
         if len(self.wheels) < 2:
             return "commands: -"
         dw = np.abs(np.diff(np.array(self.wheels)))
@@ -149,13 +146,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("videos", nargs="*", type=Path, help="video files (default: all of data/videos/*.mp4)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="output folder")
     parser.add_argument("--show", action="store_true", help="show the overlay in a window while processing")
-    parser.add_argument("--pilot", choices=sorted(PILOTS), default="lane", help="pilot to run (default: lane)")
     args = parser.parse_args(argv)
     videos = args.videos or sorted(DEFAULT_VIDEOS.glob("*.mp4"))
     if not videos:
         raise SystemExit(f"no video found (put the FPV videos in {DEFAULT_VIDEOS})")
     for video in videos:
-        print(process_video(video, args.out, args.show, pilot=PILOTS[args.pilot]()).summary(), flush=True)
+        print(process_video(video, args.out, args.show, pilot=LanePilot()).summary(), flush=True)
 
 
 if __name__ == "__main__":
