@@ -231,6 +231,7 @@ __marimo__/
 *.h264
 # The two small demo videos the lecturer asked for are the only videos in git
 !videos/demo_*.mp4
+!videos/demo_*.gif
 
 # --- Local data and outputs: ignored, except the race CSV logs ---
 data/*

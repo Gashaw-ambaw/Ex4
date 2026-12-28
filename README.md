@@ -2,8 +2,16 @@
 Autonomous lane following for a mini RC car, driven only by its FPV video.
 
 **Demo, one race of 60 seconds on our own track (2026-12-28), the same race in both videos:**
-- [What the car sees](videos/demo_car_pov.mp4): the camera with the yellow line, wheel % and speed %
-- [The car from above](videos/demo_from_above.mp4)
+What the car sees, with the yellow line, wheel % and speed % (the first 13 seconds):
+
+![What the car sees](videos/demo_car_pov.gif)
+
+The car from above (one lap):
+
+![The car from above](videos/demo_from_above.gif)
+
+The full race: [what the car sees](videos/demo_car_pov.mp4?raw=true) (8 MB) and [the car from above](videos/demo_from_above.mp4?raw=true)
+(4 MB). GitHub does not play these files in the browser: the links download them, then open them with a double click.
 
 Four full laps in 50.7 s, the fifth was not finished when the 60 s ended (counted from the video from above). The videos are
 cut to the track only.
