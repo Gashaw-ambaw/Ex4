@@ -30,7 +30,7 @@ Keep `--depth 1`: without it, git also downloads about 1.5 GB of old history.
 
 After activating, the command line starts with `(.venv)`. If PowerShell says that running scripts is disabled, run
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and activate again. The check takes a few
-minutes and ends with `... passed` and no `failed`.
+minutes and ends with `... passed` and no `failed`. If a speed or dashboard test fails on a busy computer, run it again.
 
 ## Usage
 
@@ -80,7 +80,7 @@ python run.py race --source sim --speed 30 --out outputs/dry
 
 1. Connect the laptop to the car's WiFi. Keep one person ready to catch the car: if the link drops it may keep driving.
 2. Race: `python run.py race --source car --speed 56 --throttle-max 0xA0`
-3. Stop with Ctrl+C, **once**, when the minute is over. If nobody does, the car stops by itself after 120 seconds.
+3. The car stops by itself after 60 seconds. To stop it earlier, press Ctrl+C **once**.
 
 These are the settings of our final races. `run.py` refuses a lower `--speed` or another `--throttle-max` with this pilot.
 

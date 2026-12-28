@@ -15,9 +15,9 @@ Purpose: how each user reaches their goal, step by step. What the system must do
   2. System takes the newest frame from the car and gives it to the pilot.
   3. System computes wheel % and speed % and sends the command to the car.
   4. System draws the overlay, adds a row to the CSV and a frame to each video.
-  5. Steps 2-4 repeat until the operator presses Ctrl+C once (D39). Loops count in the first 60 s.
+  5. Steps 2-4 repeat until 60 s are over.
   6. System sends STOP, closes the files and saves why the race ended.
-- **Alternative:** 5a. 120 s are over (safety limit), an error happens, or no new frame comes for 1 s (D41): go to step 6 at once.
+- **Alternative:** 5a. The operator presses Ctrl+C once (D39), an error happens, or no new frame comes for 1 s (D41): go to step 6 at once.
 - **Postcondition:** the car has received STOP. The race folder has the original video, the overlay video, the CSV, the telemetry and the settings.
 - **Requirements:** FR-01 to FR-08, FR-11 to FR-13, FR-17, FR-18, NFR-01 to NFR-04.
 

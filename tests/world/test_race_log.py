@@ -2,6 +2,7 @@
 
 import csv
 import json
+import shutil
 
 import numpy as np
 import pytest
@@ -181,6 +182,8 @@ def test_a_meta_file_that_cannot_be_written_does_not_raise(tmp_path, capsys):
 
 
 def test_git_state_of_this_repository_and_of_a_plain_folder(tmp_path):
+    if not (run.ROOT / ".git").exists() or shutil.which("git") is None:
+        pytest.skip("no git here: the project was downloaded as a ZIP")
     here = git_state(run.ROOT)
     assert here["commit"] and isinstance(here["uncommitted_changes"], bool)
     assert git_state(tmp_path / "nowhere") == {"branch": None, "commit": None, "uncommitted_changes": None}

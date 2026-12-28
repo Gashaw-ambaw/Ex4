@@ -606,7 +606,7 @@ def test_car_race_has_no_frame_count_limit_by_default(tmp_path, monkeypatch):
     run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--out", str(tmp_path)])
     assert seen["max_frames"] is None
     assert isinstance(seen["source"], run.TimeLimitedSource)
-    assert seen["source"].seconds == 120.0  # a safety limit; the operator ends the race with Ctrl+C
+    assert seen["source"].seconds == 60.0  # the race is one minute (assignment)
 
 
 def test_a_max_frames_on_the_car_keeps_the_time_limit(tmp_path, monkeypatch):

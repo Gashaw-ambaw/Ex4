@@ -58,7 +58,7 @@ Test: the planned test case in [test plan](test_plan.md); "Gap" = no test can be
 | FR-14 | allow extra debug columns in the CSV after the four required ones. | C | lecturer | TC-14 |
 | FR-15 | tune the parameters in the simulator, check them on real videos, and give each run a benchmark score. | M | assignment, D3 | TC-15, TC-29 |
 | FR-16 | offer a simple web-based smartphone app that shows the live overlay with wheel % and speed %, and has Start, Stop, emergency stop and a maximum-speed setting. The app never steers. | M | assignment, decision D5 | TC-24 |
-| FR-17 | send STOP to the real car when the race ends: on Ctrl+C, after 120 s (safety limit), on an error, or when no new frame comes for 1 s. | M | decisions D39, D41 | TC-32 |
+| FR-17 | send STOP to the real car when the race ends: after 60 s, on Ctrl+C, on an error, or when no new frame comes for 1 s. | M | decisions D39, D41 | TC-32 |
 | FR-18 | write for each race a telemetry CSV (one row per processed frame) and a file with the settings and the end reason. | S | decision D22 | TC-25, TC-26 |
 | FR-19 | offer a dashboard on the laptop for testing: live view, automatic or manual driving. Manual driving is never used in a race (FR-06). | C | team | TC-33 |
 

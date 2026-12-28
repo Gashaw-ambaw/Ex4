@@ -53,7 +53,7 @@ known; restarts after 0.5 s of line). These times are ESTIMATE. On the car it ne
 more, and it refuses `--turn-gas` and `--dead-zone`.
 
 ## Stop and safety (real car)
-- The race sends STOP on Ctrl+C (pressed once, [D39](decisions.md)), after 120 s (safety limit), on an error, and when no frame comes for 1 s ([D41](decisions.md)).
+- The race sends STOP after 60 s, on Ctrl+C (pressed once, [D39](decisions.md)), on an error, and when no frame comes for 1 s ([D41](decisions.md)).
 - STOP is sent 10 times, because UDP can lose packets. The car sink is closed first, before the files.
 - If the WiFi link drops, STOP cannot arrive: one person always stands ready to catch the car.
 

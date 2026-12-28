@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 SIM_OUT = ROOT / "outputs" / "sim"  # outputs/ is git-ignored: videos never go into git (R42)
 RACE_OUT = ROOT / "outputs" / "races"  # D22
 SIM_MAX_FRAMES = 1200  # 60 s at the simulator's 20 Hz
-CAR_RACE_SECONDS = 120.0  # safety limit if nobody presses Ctrl+C; the race itself is one minute (assignment)
+CAR_RACE_SECONDS = 60.0  # the race is one minute (assignment)
 
 
 class TimeLimitedSource:
@@ -189,7 +189,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--speed", type=number_arg(int, 0, 100), default=15, help="max speed in %% (default 15)")
     race.add_argument("--seed", type=int, default=1, help="simulator image noise seed (default 1)")
     race.add_argument("--max-frames", type=int, default=None,
-                      help="stop after this many frames (default: sim 1200 = 60 s; the car always stops after 120 s)")
+                      help="stop after this many frames (default: sim 1200 = 60 s; the car always stops after 60 s)")
     race.add_argument("--name", default=None, help="race name in the file names (default <source>_s<speed>_seed<seed>)")
     race.add_argument("--out", type=Path, default=RACE_OUT, help="output folder (default outputs/races); each race gets a sub-folder")
     # Car only. Defaults (None) = the lecturer's values in src/world/car.py.

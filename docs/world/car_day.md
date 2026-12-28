@@ -47,7 +47,7 @@ Before: median 0.64 s (MEASURED 2026-12-22, 9 races of 2026-12-19).
 
 **Races** (on the track)
 DONE 2026-12-27 with the default pilot `trial`: 12 races, results in [benchmark](../benchmark.md). To race again:
-- [ ] `python run.py race --source car --speed 56 --throttle-max 0xA0 --name d1`, then `d2`, `d3`. Stop it with Ctrl+C, once; without it the car stops after 120 s. Laps count in the first 60 s.
+- [ ] `python run.py race --source car --speed 56 --throttle-max 0xA0 --name d1`, then `d2`, `d3`. It stops by itself after 60 s; to stop earlier press Ctrl+C, once.
 - [ ] The start prints `decoder threads: 2`. If it does not, stop and check the branch.
 - [ ] Note each race's last line (camera rate, skipped frames): the decoder's headroom in a full race is not known yet.
 - [ ] Only for the older pilot (`--pilot real`): to compare with a 2026-12-19 race, repeat its `--speed` and `--turn-gas`
