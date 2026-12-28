@@ -1,8 +1,9 @@
 # Benchmark
 
-Purpose: how we score a run, in the simulator and on real videos (assignment To Do 7, SRS FR-15).
-It proposes a metric for B.4 (open until the user and the lecturer confirm).
-We do not train a neural network. "Training" means tuning the controller's parameters (D3).
+Purpose: how we tune the car and how we score a run, in the simulator and on real videos (assignment To Do 7, SRS FR-15,
+TC-15 and TC-29). The final pilot is `trial` ([D44](decisions.md)); its results come first. Results of the older `LanePilot` are kept
+under [History](#history-the-older-pilot-lanepilot).
+The metric is agreed by both of us (2026-12-08); the lecturer has not confirmed it.
 
 ## Metrics
 
@@ -11,8 +12,8 @@ Called a *clean lap* below. Faster is better, but the only time target for now i
 
 **Departure:** half of the car is outside the road (lecturer, [D38](decisions.md)). We check it as: the car
 centre crossed the road edge. The simulator uses `Track.on_road(x, y)`: one point against `road_mask.png`.
-That point is the rear axle (the camera is also drawn there), about 2.25 cm behind the car centre (half the 4.5 cm wheelbase,
-ESTIMATE). So a departure is counted a little late, until the centre is measured on the car.
+That point is the rear axle, about 2.25 cm behind the car centre (half the 4.5 cm wheelbase, ESTIMATE). The stock car draws
+the camera at the same point; `random_bench` puts it 3.5 cm ahead (MEASURED with a ruler). So a departure is counted a little late, until the centre is measured on the car.
 
 The simulator only measures. Coming back to the road is the controller's job. A run stops when the car
 has been off the road for 0.75 s in a row (`stop_off_road_s`, code default, ESTIMATE). A stopped run has no
@@ -30,7 +31,7 @@ A lap = all 15 checkpoints in order along the dashed line, then back into the st
 were 16 checkpoints in a wrong order (see Run notes), so the older rows below count "of 16". The direction and this
 lap definition are not confirmed by the lecturer.
 
-### Ranking a parameter set (over the fixed seeds)
+### Ranking a parameter set (`bench.py`, over the fixed seeds)
 1. Number of clean laps. Higher wins. Equal: next rule.
 2. Median departures. Lower wins. Equal: next rule.
 3. Median `offroad_s`. Lower wins. Equal: next rule.
@@ -38,35 +39,121 @@ lap definition are not confirmed by the lecturer.
 
 Lap time is only checked against 60 s; it is not used to rank.
 
+For the default pilot (`random_bench`, the same random cars before and after): fewer runs that leave the road wins; then more
+full laps; then the smaller distance of the car body over the road edge.
+
 ### Real videos
 No car position is known in a recorded video, so we cannot count departures there. It is a sanity check, not a
 driving score.
 - Required: share of frames where the line is found (`line_found` of the pilot output, `src/common/contract.py`).
   In the simulator the same share is `line_found_frames / frames`.
-- For tracking only: median change of wheel % between frames. There is no "correct" value; we only compare
-  parameter sets with each other.
 
-Earlier spike: line found in 97-100% of simulator frames and 99-100% of real K6 frames (reported in
-[status](status.md), 2026-12-03; the spike is not in the repo, so it is not reproducible yet).
+Earlier spike: line found in 97-100% of simulator frames and 99-100% of real K6 frames (2026-12-03; the spike is not in the
+repo, so it is not reproducible).
 
-## Fixed video set
-- **Simulator:** seeds 1..5 (N = 5, ESTIMATE; to be measured). A seed fixes the random noise of a run (image noise only;
-  the car model has no random part). The same seed gives the same run. One seed proves little: a full lap with Pure Pursuit
-  depends on the noise seed (see [status](status.md), 2026-12-05).
-- **Real videos:** the 10 recordings of the lecturer in `local/video` (git-ignored): D-demo2, D4-D8, K-demo1, K1-K3.
+## Fixed sets
+- **Simulator, default pilot:** `random_bench`, 8 random cars from list 1 (`--n 8 --seed 1`), both directions, on `road1` and `track1`.
+- **Simulator, `bench.py`:** seeds 1..5. A seed fixes the image noise only, so one seed proves little.
+- **Real videos of the lecturer:** 10 recordings (kept locally, not in git): D-demo2, D4-D8, K-demo1, K1-K3.
+- **Our own race videos:** used to replay a failure and for the older pilot's night benchmark.
 
-## Tuning instead of training (D3)
-The script that prints the table rows is `python -m src.world.sim.bench` (`src/world/sim/bench.py`, tests in `tests/world/test_bench.py`).
-1. Run the fixed seeds with the current parameters. Record the ranking numbers.
-2. Change one parameter.
-3. Run the same seeds. Keep the change only if the ranking improves.
-4. Run the real videos as a sanity check.
+## Training = tuning (D3)
+We do not train a neural network. We tune the parameters of a classic controller by hand, one change at a time:
+1. Find the cause: watch the race video, read its telemetry CSV, replay the video through the pilot.
+2. Write a test that shows the problem, then change one parameter.
+3. Run the same simulator set before and after. Keep the change only if the ranking is better.
+4. Check on real videos, then on the car, filmed from above.
+
+How `trial` was tuned:
+
+| Date | Commit | Change | Why, and what it gave |
+|---|---|---|---|
+| 2026-12-23 | be695e7 | first version: look-ahead 9 / 6.3 cm, line memory 0.6 s | starting values read from a reference recording |
+| 2026-12-24 | c521753 | turn penalty of the line search 25 -> 40 deg | far road edges joined the line in the tight U-turn (car runs) |
+| 2026-12-25 | 6e2974e | full-left steering byte 0x40 -> 0x30 | the left radius was too big for the U-turn: 16.4-16.5 -> 13.7-13.9 cm (MEASURED from above, 2 circles each) |
+| 2026-12-26 | 18a2b99 | a dash-sized piece of a blurred border is rejected | the border was taken for a dash |
+| 2026-12-27 | 844cd3a | look-ahead 9 / 6.3 -> 12 / 8.4 cm | the car left the road in reverse at the top-left U. Simulator exits: 5/12 -> 0/12 with a car like ours, 6/32 -> 2/32 with random cars (MEASURED, simulator). On the car: next section |
 
 ## Accepting a change
-A code change is accepted only if its simulator ranking is not worse than the last row in Results
-(rule 2 of the test plan, [test plan](test_plan.md)).
+A change of the default pilot is accepted only if all tests pass and `random_bench` is not worse than the table below
+([test plan](test_plan.md), TC-29). A change of the older pilot is compared with the last rows of its Results table (`bench.py`).
 
-## Results
+## Results: the final pilot `trial`
+### Real car
+Our own hand-drawn copy of road1, sheet 70 x 100 cm, not the lecturer's track. `--speed 56 --throttle-max 0xA0`. Laps, positions
+and exits are MEASURED from a phone video taken from above (position about +-0.5 cm).
+
+**2026-12-27, the final driving code** (2d5e0bd; the driving values have not changed since):
+
+| Run | Direction | Laps | Race time | Car centre left the road | Note |
+|---|---|---|---|---|---|
+| `look12_back2` | reverse | **4.55** | 60 s | no | 12.7-13.2 s per lap; body over a border line 2.8 % of the time |
+| `look12_fwd4` | forward | **4.01** | 60 s | no | 14.6-14.9 s per lap; body over a border line 5.2 % of the time |
+| `look12_fwd3` | reverse (the name is wrong) | 3.69 | 60 s | no | started to drive after about 8 s |
+| `look12_back3` | reverse | 4.02 | 60 s | not seen | **touched by hand** before it started: not a clean run |
+| `look12_fwd1` | forward | 3.24 | 60 s | not seen | stopped on the road, **touched by hand**: not a clean run |
+| `look12_back1` | reverse | 2.01 | 38 s | yes, 0.5 s | wrong ink colour learned at the start; ended with Ctrl+C |
+| `look12_fwd2` | forward | 1.42 | 42 s | yes, 0.6 s | stopped on the road; ended with Ctrl+C |
+
+- So 3 of 7 filmed runs are full 60 s races with no hand and no exit. Five more runs of that day (`fwd8` to `fwd11`) ended with
+  Ctrl+C and were not filmed from above, so they are not scored.
+- Known cause of the stops and slow starts: hand-drawn dashes of 3.4-3.8 cm are longer than the detector's limit. In a replay a
+  dash length of 2.6 cm finds the line in 99.7 % (was 78 %) of `fwd1` and 97 % (was 48 %) of `fwd2` (MEASURED). Not changed in the code.
+- Speed of the control loop in the five 60 s races: 25 frames per second; from frame arrival to command 11 ms median, at most
+  32 ms in 99 % of the frames, one frame above 100 ms (MEASURED, telemetry CSV). The stream delay before arrival is not in it:
+  the whole loop, camera to motion, is 0.21-0.23 s (MEASURED 2026-12-25).
+
+**Earlier runs, look-ahead 9 / 6.3 cm:**
+- 2026-12-25, one run each direction: 3.83 and 3.34 laps, 14-16.5 s per lap, the car centre never left the road.
+- 2026-12-26: 4.34 laps in 58.5 s, 12.2-13.4 s per lap, the car centre never left the road. The video stream stopped in 2 of 4
+  starts that day (cause unknown). In reverse the car left the road at the top-left U-turn; with the new look-ahead it passed that
+  place 12 of 12 times, but at 19-22 cm/s, slower than the speeds that failed, so the fix is not fully proven.
+
+### Simulator, random cars
+(MEASURED 2026-12-28, code c2f12df): `python -m src.world.sim.random_bench --pilot <p> --track <t>
+--n 8`. Each car gets its own delay, camera, steering trim and speed (ranges ESTIMATE); speed cap 56, both directions,
+30 s per run. The same 8 cars for every row.
+
+| Pilot, track | Full laps, forward and reverse | Runs that left the road, forward and reverse |
+|---|---|---|
+| `trial`, `road1` | 8/8, 8/8 | 0 and 1 |
+| `trial`, `track1` | 3/8, 8/8 | 5 and 3 |
+| `real` (older), `road1` | 3/8, 2/8 | 7 and 6 |
+
+The older `real` pilot still assumes the old full-left steering byte, so its row is not a fair tune-for-tune comparison.
+
+**Simulator, one lap** (MEASURED 2026-12-28, seed 1, 0 departures in all three):
+
+| Command | Lap |
+|---|---|
+| `python run.py sim --speed 30` (K6 mat, stock car) | 28.9 s |
+| `python run.py sim --track road1 --car real --speed 56 --throttle-max 0xA0 --delay-ms 200` | 15.2 s |
+| the same with `--track track1` | 13.8 s |
+
+### Real videos of the lecturer
+(MEASURED 2026-12-28, code 2eff8ad, detector only, no driving; a temporary script, not in the repo): share of frames with a line.
+
+| Video | Frames | Older pilot | `trial` |
+|---|---|---|---|
+| D-demo2 | 1212 | 99.9 % | 99.7 % |
+| D4 | 818 | 96.8 % | 84.1 % |
+| D5 | 1501 | 96.7 % | 90.8 % |
+| D6 | 595 | 99.8 % | 91.3 % |
+| D7 | 899 | 100 % | 99.1 % |
+| D8 | 1455 | 100 % | 98.7 % |
+| K-demo1 | 458 | 100 % | 94.3 % |
+| K1 | 893 | 89.6 % | 35.9 % |
+| K2 | 712 | 93.1 % | 55.3 % |
+| K3 | 736 | 90.6 % | 70.7 % |
+| **All** | **9279** | **96.9 %** | **84.0 %** |
+
+`trial` is weaker on these recordings, mainly K1-K3. It was tuned on our own sheets; why it loses the line there is not
+checked yet. "Line found" does not say the line is the right one.
+
+## History: the older pilot (`LanePilot`)
+Everything below was measured with `--pilot default` or `--pilot real`, before `trial` became the default.
+
+### Results in the simulator
 | Parameter set | Clean laps / N | Departures (median) | `offroad_s` (median) | Checkpoints (median) | Line found, real (`line_found` frames / all frames) |
 |---|---|---|---|---|---|
 | LanePilot, max speed 10% | 0 / 5 | 1 | 0.75 | 2 | - |
@@ -87,7 +174,7 @@ A code change is accepted only if its simulator ranking is not worse than the la
 | A's real-car fixes (4556f74 + 83445d7), 20% | 5 / 5 | 0 | 0.00 | 15 | - |
 | A's real-car fixes (4556f74 + 83445d7), 40% | 5 / 5 | 0 | 0.00 | 15 | - |
 
-### Run notes (what, how, result)
+#### Run notes (what, how, result)
 **2026-12-06, first run (MEASURED, B).** Command: `python -m src.world.sim.bench` (seeds 1..5, `SimParams` defaults,
 `LanePilot` default config, only the max speed changed). Code: the commit that adds `bench.py`. One run per seed, stops
 after 60 s or when the car is off the road for 0.75 s.
@@ -95,7 +182,7 @@ after 60 s or when the car is off the road for 0.75 s.
 - The seed barely matters here: runs differ by a few frames only (for example 300 to 305 frames at 10%).
 - Run time: 171 s (10%), 114 s (15%), 83 s (25%) for 5 seeds each, on B's laptop.
 - Meaning: this is the baseline (cause found and fixed 2026-12-08, see the runs below). The cause was not known yet: the controller (PILOT) or the simulator values that are
-  still ESTIMATE (max steering angle, camera height). Pure Pursuit in the spike did a lap at 25% (see [status](status.md)).
+  still ESTIMATE (max steering angle, camera height). Pure Pursuit in the spike did a lap at 25%.
 
 **2026-12-08, wheelbase 4.5 cm (MEASURED, B).** Same command and seeds; `SimParams.wheelbase_cm` changed from 6 to
 4.5 cm (ESTIMATE from the product photo, agreed with A). Same result as the first run: every run leaves the road at the
@@ -199,7 +286,7 @@ up to 90 s. Track sizes are ESTIMATE.
 ### Night benchmark, 2026-12-22 (old pilot)
 `python -m src.world.sim.night_bench` (code a6b876e). It measures the **old** pilot (`real` / `default`), not `trial`.
 Settings: seeds 1..5; `real_*` = measured car, real pilot, speed 30, `--throttle-max 0xA0`, delay 400 ms;
-`slow_track1` adds a picture 0.3 s old (total 0.7 s, ESTIMATE); `stock_k6` = default car and pilot.
+`slow_track1` adds a picture 0.3 s old (total 0.7 s, ESTIMATE); `stock_k6` = stock car, `LanePilot`.
 
 | Suite | Clean laps | First exit (median) | Checkpoints per seed |
 |---|---|---|---|
@@ -222,50 +309,10 @@ All four rows are MEASURED; a second full run gave the same result seed by seed.
   2 threads gave 106-112 ms (MEASURED). `car.py` now uses 2 (`DECODE_THREADS`). On the car the whole loop was later
   0.21-0.23 s (MEASURED 2026-12-25), against 0.64 s before (MEASURED, 9 races).
 
-### Default pilot `trial` (`src/pilot/trial/`), used from 2026-12-28
-**Simulator, random cars** (MEASURED 2026-12-28, code c2f12df): `python -m src.world.sim.random_bench --pilot <p> --track <t>
---n 8`. Each car gets its own delay, camera, steering trim and speed (ranges ESTIMATE); speed cap 56, both directions,
-30 s per run. The same 8 cars for every row.
-
-| Pilot, track | Laps forward / reverse | Runs that left the road |
-|---|---|---|
-| `trial`, `road1` | 8/8, 8/8 | 0 and 1 |
-| `trial`, `track1` | 3/8, 8/8 | 5 and 3 |
-| `real` (older), `road1` | 3/8, 2/8 | 7 and 6 |
-
-The older `real` pilot still assumes the old full-left steering byte, so its row is not a fair tune-for-tune comparison.
-
-**Real videos** (MEASURED 2026-12-28, code 2eff8ad, detector only, no driving): share of frames with a line.
-
-| Video | Frames | Older pilot | `trial` |
-|---|---|---|---|
-| D-demo2 | 1212 | 99.9 % | 99.7 % |
-| D4 | 818 | 96.8 % | 84.1 % |
-| D5 | 1501 | 96.7 % | 90.8 % |
-| D6 | 595 | 99.8 % | 91.3 % |
-| D7 | 899 | 100 % | 99.1 % |
-| D8 | 1455 | 100 % | 98.7 % |
-| K-demo1 | 458 | 100 % | 94.3 % |
-| K1 | 893 | 89.6 % | 35.9 % |
-| K2 | 712 | 93.1 % | 55.3 % |
-| K3 | 736 | 90.6 % | 70.7 % |
-| **All** | **9279** | **96.9 %** | **84.0 %** |
-
-`trial` is weaker on these recordings, mainly K1-K3. It was tuned on our own sheets; why it loses the line there is not
-checked yet. "Line found" does not say the line is the right one.
-
-**Real car**, our own hand-drawn track, not the lecturer's (MEASURED from phone video):
-- 2026-12-25, one run each direction: 3.83 and 3.34 laps, 14-16.5 s per lap, the car centre never left the road; the car
-  body went 1.4-2.0 cm over a line in the same places every lap.
-- 2026-12-26: 4.34 laps in 58.5 s, 12.2-13.4 s per lap, the car centre never left the road.
-- Open: the video stream stopped in 2 of 4 starts on 2026-12-26 (cause unknown). In reverse the car left the road at the
-  top-left U-turn; the longer look-ahead (2026-12-27) passed it 12 of 12 times, but slower than the speeds that failed,
-  so this is not proven.
-
-## Real-car races
+### Real-car races
 - **Car:** Telecar FPV 6401. RTSP 1280x720 at 26.3 fps (stream alone) and 25.3 fps (race loop), MEASURED. UDP control.
 - **Track:** our hand-drawn peanut on a glossy white sheet, 100x70 cm, black solid edges, black centre dashes, road
-  about 18-24 cm wide. It is ours, not the lecturer's K6.
+  about 18-24 cm wide (MEASURED, A). It is ours, not the lecturer's K6.
 - **Score:** departures cannot be counted automatically on the real car: the result comes from watching the video.
 - **Files** in `outputs/races/`:
   - the videos (`<date>_<run>_original.mp4`, `_overlay.mp4`) are git-ignored (to be shared on Drive);
@@ -281,9 +328,9 @@ checked yet. "Line found" does not say the line is the right one.
 | essai2 | 2026-12-09 | 745cfe3 | 0x8E-0x96 | 50 | -0.7 | 520 | Followed the line for the whole short run (about 20 s, `--max-frames 500`); no stop after the start | CSV: reconstructed (see note) |
 | essai3 | 2026-12-09 | 745cfe3 | 0x8E-0x96 | 100 (from replay; max speed 86) | -0.7 | 1585 | Long stops; longest 24.9 s, to the end (644 speed-0 frames) | See causes below. CSV: reconstructed (see note) |
 | essai4 | 2026-12-09 | 745cfe3 | 0x8E-0x96 | 100 (from replay; max speed 87) | -0.7 | 1586 | Long stops; longest 8.9 s, to the end (349 speed-0 frames) | See causes below. CSV: reconstructed (see note) |
-| essai5 | 2026-12-09 | 83445d7 + local launcher | 0x8E-0x96 | 100 | -2.3 | 1581 in 62.4 s | 60 s with no exit, about 2 laps, about 29 s per lap | **Official recorded race (To Do 9).** See below |
+| essai5 | 2026-12-09 | 83445d7 + local launcher | 0x8E-0x96 | 100 | -2.3 | 1581 in 62.4 s | 60 s with no exit, about 2 laps, about 29 s per lap | First full race. See below |
 | essai6 | 2026-12-09 | 83445d7 + local launcher | 0x8E-0xA0 | 100 | -2.3 | 421 | Left the road at about 7.5 s | Too fast into the tight right turn. See below |
-| essai7 | 2026-12-10 (planned) | to be filled | 0x8E-0xA0 | to be filled | -2.3 | to be filled | to be filled | Real-car control profile (`REAL_CAR_CONTROL`, see Run notes) |
+| essai7 | 2026-12-10 | - | 0x8E-0xA0 | - | -2.3 | - | Stopped after 8.4 s with the car on the road | The WiFi stream jumped and the 0.3 s timeout ended the race; it is 1.0 s since then ([D41](decisions.md)) |
 
 **essai3 and essai4: causes** (details in [vision notes](pilot/vision_notes.md) "The real car" and
 [controller notes](pilot/controller_notes.md) "Real car, 2026-12-09"):
@@ -300,8 +347,7 @@ checked yet. "Line found" does not say the line is the right one.
 
 **essai5** (`outputs/races/2026-12-09_essai5.csv`): 60 s with no exit, about 2 laps, about 29 s per lap (ESTIMATE,
 from the CSV and the video). Average speed 36 % (20-86 % after the 0.3 s start ramp). The longest stop is 0.9 s, at the start. Steering saturates
-in the big left turns. **This is the official recorded race (To Do 9); it meets the minimum grade (1 full lap under
-60 s).**
+in the big left turns. It was the first race that met the minimum (1 full lap under 60 s).
 
 **essai6** (`outputs/races/2026-12-09_essai6.csv`):
 - It accelerated from 20 to 79 % on the short straight of the S (5.2 -> 6.4 s).
@@ -313,13 +359,8 @@ in the big left turns. **This is the official recorded race (To Do 9); it meets 
 **Note: reconstructed CSVs (essai1-4, MEASURED from the overlay video, A).** The race CSVs of essai1-essai4 were rebuilt after the race, because the CSV sink was not yet wired into `run.py race`. Wheel and speed were read back from every frame of the overlay video: each candidate value 0-100 was redrawn with the exact overlay font and position on the original frame, and the closest match was kept. This worked on 100 % of the frames (12/12 on a visual spot check); no frame was filled from a replay. An open-loop replay of LanePilot (commit 745cfe3, camera pitch -0.7) agrees within ±2 points on 98 % of the processed frames for essai2 and 83 % for essai4; it agrees less on essai1 (the car stood still, so the detector hesitates between paths) and after the line loss in essai3 (the frozen wheel value differs). Time comes from the race timestamp printed on the overlay status line (0.1 s resolution), refined by a linear fit (25.0 fps). Skipped camera frames get the command in force and an interpolated time, as `CsvCommandSink` does. `--speed` was not logged: 50 / 50 / 100 / 100 is the value whose replay matches best.
 
 ## Open
-- B.1 is closed ([D38](decisions.md)). Left to do: measure the car centre on the car (P3.3, car day 2026-12-09).
-- Random steering jitter and camera shake: the car shakes in the real videos (uneven floor, size, balance), but the
-  simulator has none. Measure on the car or in the videos first, then add it as a separate step (ESTIMATE until then).
-- The list of real videos. (Race videos: WORLD records them, D22, R33/R34. The race videos essai1-6 exist (git-ignored, on A's laptop, to be shared on Drive); the CSVs are in `outputs/races/`, see Real-car races.)
-- Still to measure on the car: cm/s per throttle byte, turning radius, steering dead zone, wheelbase, camera height,
-  latency ([car day](world/car_day.md) steps 5-9).
-- N seeds: measure how many are needed for a stable result (A used seeds 1..10).
-- All runs are now clean (2026-12-08), so the ranking can no longer tell two parameter sets apart. Next: add the
-  median lap time as rule 5 (`bench.py` does not print it yet).
-- `departures` counts each change from on-road to off-road with `Track.on_road` (rear-axle point, see Metrics).
+- No run yet on the lecturer's track with the final code.
+- Why `trial` finds the line less often on K1-K3 is not checked yet.
+- Dash length 2.6 cm (stops and slow starts) and a calibration that refuses the sheet edge: tested in a replay only.
+- The simulator has no camera shake; the real car shakes on an uneven floor.
+- How close the simulator is to the car has no single number (NFR-07, SRS B.3).

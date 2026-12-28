@@ -1,5 +1,8 @@
 # Vision notes (PILOT) — dashed middle line + overlay, first prototype
 
+> Work log of the **older pilot** (`LanePilot`, `--pilot default` / `real`): how its line detector works and where its numbers come from.
+> The default pilot is `trial` since 2026-12-28: see [SDD](../sdd.md) and [benchmark](../benchmark.md).
+
 Scope: prerequisite (a) (R12–R16, R28): find the dashed middle line in the FPV video (D1), draw it in
 yellow (D2) with "Wheel: NN%" / "Speed: NN%" (SRS FR-08), in real time (D8: >= 20 fps, < 100 ms).
 Status: prototype, 2026-12-02. The wheel value is a placeholder (proportional to the line offset);

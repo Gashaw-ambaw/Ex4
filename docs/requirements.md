@@ -87,10 +87,10 @@ Note on the statement itself (page 1 images checked by the conductor on a render
 
 | ID | Tag | Zone | Requirement | Source |
 |---|---|---|---|---|
-| R39 | [NONFUNC] (team) | SHARED | Everything runs on macOS and Windows: Python only, `pathlib` paths, deps in `requirements.txt`, README commands for both OSes. | CONTRIBUTING.md §5 |
-| R40 | [PROCESS] (team) | SHARED | Work is split into PILOT and WORLD zones; each member edits only their zone; shared files change only by agreement. | CONTRIBUTING.md §1 |
-| R41 | [DESIGN] (team) | SHARED | A shared contract in `src/common/` (lane estimate, wheel/speed command, frame source and command sink interfaces) is written first and then frozen; each zone uses stand-ins until the other is ready. | CONTRIBUTING.md §2 |
-| R42 | [PROCESS] (team) | SHARED | Videos, recordings, secrets and personal data are never committed; videos are referenced by Drive links in the README. | CONTRIBUTING.md §4 |
+| R39 | [NONFUNC] (team) | SHARED | Everything runs on macOS and Windows: Python only, `pathlib` paths, deps in `requirements.txt`, README commands for both OSes. | Team agreement |
+| R40 | [PROCESS] (team) | SHARED | Work is split into PILOT and WORLD zones; each member edits only their zone; shared files change only by agreement. | Team agreement |
+| R41 | [DESIGN] (team) | SHARED | A shared contract in `src/common/` (lane estimate, wheel/speed command, frame source and command sink interfaces) is written first and then frozen; each zone uses stand-ins until the other is ready. | Team agreement |
+| R42 | [PROCESS] (team) | SHARED | Videos, recordings, secrets and personal data are never committed; videos are referenced by Drive links in the README. | Team agreement |
 | R43 | [PROCESS] (team) | SHARED | Team target: everything finished by 2026-12-16; prerequisites (a) and (b) ready by ~2026-12-08. Official deadline only known as "before early January" (unconfirmed, not in the statement). | Team planning |
 | R44 | [NONFUNC] (team) | PILOT | Overlay and recording tools run offline on the local FPV videos (`data/videos/4.mp4 … 8.mp4`, h264 848x478, ~25 fps average, variable frame timing, 24–60 s). | Local data facts |
 

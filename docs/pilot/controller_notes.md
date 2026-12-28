@@ -1,5 +1,8 @@
 # Controller notes (PILOT) — lane estimate → wheel % and speed %
 
+> Work log of the **older pilot** (`LanePilot`, `--pilot default` / `real`): how its controller works and where its numbers come from.
+> The default pilot is `trial` since 2026-12-28: see [SDD](../sdd.md) and [benchmark](../benchmark.md).
+
 Scope: the real `Pilot` of the contract (R2, R7, R14, R15): `LanePilot` = `LaneDetector` (see
 [vision_notes.md](vision_notes.md)) + `LaneController`. Decisions used: D1 (follow the dashed middle
 line), D7/D8 (newest frame, real time), command range 0–100 with 50 = straight

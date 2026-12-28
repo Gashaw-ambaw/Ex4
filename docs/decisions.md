@@ -16,8 +16,8 @@ The yellow line on the overlay is the path that follows the detected dashed line
 Why: consistent with D1.
 
 ## D3 — "Training" means tuning
-Training = automatic tuning of a classic controller's parameters in the simulator, then a check on the real videos.
-No neural network.
+Training = tuning a classic controller by hand, one change at a time, scored in the simulator, then checked on real videos and
+on the car. No neural network. (Changed 2026-12-28: it said "automatic tuning", which we did not build.)
 Why: feasible in two weeks, easy to explain, needs no GPU or dataset.
 
 ## D4 — CSV content
@@ -56,7 +56,8 @@ follow the same zones. Each zone owner arranges the inside of their own folders.
 Why: so that each of us works in our own zone without conflicts.
 
 ## D28 — One entry point
-`run.py` is the only way to start things, with sub-commands (overlay, sim, tune, benchmark, race, app).
+`run.py` starts `sim`, `race`, `dashboard` and `probe`. The overlay on videos and the benchmark tools run with `python -m`.
+(Changed 2026-12-28 to match the code.)
 Main writer: WORLD.
 Why: a simple, same command on macOS and Windows.
 

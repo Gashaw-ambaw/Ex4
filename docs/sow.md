@@ -41,7 +41,7 @@ Team target: everything by 2026-12-16.
 | P5 | Races, recording, README results | 2026-12-16 |
 
 ## 5 Assumptions and roles
-- Roles: Teammate A = PILOT, Teammate B = WORLD. See [CONTRIBUTING](../CONTRIBUTING.md).
+- Roles: Teammate A = PILOT, Teammate B = WORLD (see [SDD](sdd.md)).
 - We get the car only after showing prerequisites (a) and (b) to the course staff.
 - On the car's WiFi the laptop has no Internet: nothing in the live loop needs it.
 - The official deadline is unknown (only "before early January").
