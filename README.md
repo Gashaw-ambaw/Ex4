@@ -127,8 +127,16 @@ stop the car with the red button.
 | `docs/` | requirements, design, tests, decisions |
 
 ## Data (Drive links)
-- FPV videos: **TODO: add the Drive link**
-- Race videos (original and overlay): **TODO: add the Drive link**
+- FPV videos: the lecturer's Drive folder, linked in the assignment.
+- Our videos: [Drive folder](https://drive.google.com/drive/folders/1GXZWks3lW-YWVXmmT6kikE9V8LrJ47Gj)
+
+| Video | What it shows |
+|---|---|
+| `simulation_final_pilot_road1` | the final pilot in the simulator, one clean lap in 15.2 s |
+| `2026-12-09_essai5` | real car, older pilot, our first 60 s with no exit, about 2 laps |
+| `2026-12-14_lect1_voiture2_essai2` | real car, older pilot, on the lecturer's track: about 80 % of a lap, then off the road |
+
+The videos of the three final races (`look12_...`) will be added to the same folder.
 
 The race CSV files are in `outputs/races/`: one folder per race since 2026-12-24, single files before that.
 
