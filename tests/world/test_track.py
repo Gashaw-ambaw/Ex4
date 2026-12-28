@@ -134,3 +134,13 @@ def test_pinktrack2_bw_is_the_black_and_white_photo_of_the_same_track():
     assert t.on_road(*t.start_pose[:2]) and t.in_start_zone(*t.start_pose[:2])
     assert len(t.checkpoints) == 12 and all(t.on_road(x, y) for x, y in t.checkpoints)
     assert math.dist(t.checkpoints[0], t.checkpoints[-1]) < 40
+
+
+def test_reversed_is_the_same_track_driven_the_other_way():
+    track = Track(P, name="road1")
+    start, checkpoints = track.start_pose, track.checkpoints
+    other = track.reversed()
+    assert other.start_pose == (start[0], start[1], start[2] + math.pi)
+    assert other.checkpoints == checkpoints[::-1]
+    assert other.mat is track.mat and other.on_road(*start[:2])
+    assert (track.start_pose, track.checkpoints) == (start, checkpoints)  # the original is not changed

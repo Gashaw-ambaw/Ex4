@@ -4,6 +4,7 @@ import socket
 import threading
 import time
 
+import cv2
 import numpy as np
 import pytest
 
@@ -53,12 +54,16 @@ def test_speed_100_gives_the_throttle_max_asked_for():
 
 def test_checksum_is_xor_of_steering_throttle_and_byte_11():
     p = build_packet(0, 100)
-    assert p[9] == 0x40 and p[10] == THROTTLE_MAX
+    assert p[9] == 0x30 and p[10] == THROTTLE_MAX
     assert p[14] == p[9] ^ p[10] ^ p[11]
 
 
 def test_wheel_maps_0_50_100_to_full_left_straight_full_right():
-    assert (wheel_to_byte(0), wheel_to_byte(50), wheel_to_byte(100)) == (0x40, 0x80, 0xC0)
+    assert (wheel_to_byte(0), wheel_to_byte(50), wheel_to_byte(100)) == (0x30, 0x80, 0xC0)
+
+
+def test_each_side_of_the_wheel_is_linear_to_its_own_full_lock():
+    assert (wheel_to_byte(25), wheel_to_byte(75)) == (0x58, 0xA0)
 
 
 def test_speed_0_is_stop_and_100_is_throttle_max():
@@ -302,6 +307,122 @@ def test_source_reads_the_fps_before_the_reader_thread_starts():
 def test_source_that_cannot_open_raises():
     with pytest.raises(ConnectionError):
         CarFrameSource(url="no_such_video.mp4", timeout_s=0.2)
+
+
+# --- Opening the stream: FFmpeg with DECODE_THREADS decoder threads, else OpenCV's plain open ---
+
+
+class OpenableCapture(FakeCapture):
+    """A FakeCapture with the calls CarFrameSource makes on a capture it opened itself. No frames: the reader ends at once."""
+
+    def __init__(self, opened, threads):
+        super().__init__(0, fps=25.0)
+        self.opened, self.threads = opened, threads
+
+    def isOpened(self):
+        return self.opened
+
+    def set(self, prop, value):
+        return False  # what the FFMPEG backend answers for CAP_PROP_BUFFERSIZE
+
+    def get(self, prop):
+        self.calls.append("get")
+        return self.threads if prop == cv2.CAP_PROP_N_THREADS else self.fps
+
+
+class OpenerSpy:
+    """Stands in for cv2.VideoCapture(...): records the arguments of each call; call k gives a capture opened if opens[k]."""
+
+    def __init__(self, opens, threads=2.0):
+        self.opens, self.threads, self.calls = opens, threads, []
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        return OpenableCapture(self.opens[len(self.calls) - 1], self.threads)
+
+
+FFMPEG_2_THREADS = ("rtsp://car", cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 2])  # the first open CarFrameSource tries
+
+
+def test_source_opens_the_stream_with_ffmpeg_and_2_decoder_threads(monkeypatch):
+    # MEASURED 2026-12-22 (local live stream): OpenCV's default 12 threads gave about 0.5 s delay, 2 threads about 0.1 s.
+    opener = OpenerSpy([True])
+    monkeypatch.setattr(car.cv2, "VideoCapture", opener)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    source.close()
+    assert car.DECODE_THREADS == 2
+    assert opener.calls == [FFMPEG_2_THREADS]
+    assert source.decode_threads == 2  # the count OpenCV reports, so run.py can print it
+
+
+def test_source_opens_the_stream_with_the_decoder_threads_it_is_given(monkeypatch):
+    # For the A/B test on the car (run.py race --decode-threads); the default above stays 2.
+    opener = OpenerSpy([True], threads=1.0)
+    monkeypatch.setattr(car.cv2, "VideoCapture", opener)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2, decode_threads=1)
+    source.close()
+    assert opener.calls == [("rtsp://car", cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])]
+    assert source.decode_threads == 1
+
+
+def test_source_falls_back_to_the_plain_open_when_the_ffmpeg_open_fails(monkeypatch):
+    # Another backend, or an OpenCV that refuses the thread parameter: the stream must still open.
+    opener = OpenerSpy([False, True], threads=0.0)
+    monkeypatch.setattr(car.cv2, "VideoCapture", opener)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    source.close()
+    assert opener.calls == [FFMPEG_2_THREADS, ("rtsp://car",)]
+    assert source.decode_threads is None  # 0 = this backend does not report a thread count
+
+
+def test_source_raises_when_neither_open_works(monkeypatch):
+    opener = OpenerSpy([False, False])
+    monkeypatch.setattr(car.cv2, "VideoCapture", opener)
+    with pytest.raises(ConnectionError):
+        CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    assert opener.calls == [FFMPEG_2_THREADS, ("rtsp://car",)]
+
+
+@pytest.mark.parametrize("error", [TypeError, AttributeError, cv2.error])
+def test_source_falls_back_to_the_plain_open_when_the_ffmpeg_open_raises(monkeypatch, error):
+    # An older OpenCV may raise on the parameter list instead of giving a closed capture: the race must still start.
+    opener = OpenerSpy([None, True], threads=0.0)  # entry 0 is never used: that call raises below
+
+    def old_opencv(*args):
+        if len(args) == 3:
+            opener.calls.append(args)
+            raise error("this OpenCV takes no parameter list")
+        return opener(*args)
+
+    monkeypatch.setattr(car.cv2, "VideoCapture", old_opencv)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    source.close()
+    assert opener.calls == [FFMPEG_2_THREADS, ("rtsp://car",)]
+
+
+def test_source_opens_on_an_opencv_without_the_thread_property(monkeypatch):
+    # An OpenCV older than CAP_PROP_N_THREADS raises AttributeError wherever the name is used: in the open and in the count.
+    monkeypatch.delattr(car.cv2, "CAP_PROP_N_THREADS")
+    calls = []
+
+    def old_opencv(*args):
+        calls.append(args)
+        capture = FakeCapture(0, fps=25.0)
+        capture.isOpened = lambda: True
+        capture.set = lambda prop, value: False
+        return capture
+
+    monkeypatch.setattr(car.cv2, "VideoCapture", old_opencv)
+    source = CarFrameSource(url="rtsp://car", timeout_s=0.2)
+    source.close()
+    assert calls == [("rtsp://car",)]  # the open with the thread parameter cannot even be written
+    assert source.decode_threads is None
+
+
+def test_a_capture_given_by_the_caller_has_no_decode_thread_count():
+    source = CarFrameSource(capture=FakeCapture(0), timeout_s=0.2)
+    source.close()
+    assert source.decode_threads is None  # the caller opened it, CarFrameSource does not ask it
 
 
 def test_stop_constant_matches_the_contract():

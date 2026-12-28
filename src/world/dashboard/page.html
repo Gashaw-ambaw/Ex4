@@ -1,0 +1,345 @@
+<!doctype html>
+<!-- The dashboard page. No files from the internet: on the car's WiFi there is none. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>דאשבורד המכונית</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0c0f13;--card:#151a21;--line:#29313d;--text:#edf1f6;--dim:#9aa6b6;--wheel:#58a9ff;--speed:#ff9d42;--ghost:#ffb3e0;--ok:#41d392;--warn:#f5c84b;--bad:#ff6161;--mode:var(--dim)}
+body.auto{--mode:var(--ok)}body.manual{--mode:var(--wheel)}body.nocam{--mode:var(--bad)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 "Segoe UI",system-ui,Arial,sans-serif;min-height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:10px;padding:10px}
+@media(min-width:900px) and (min-height:640px){body{height:100vh}}
+button{font:inherit;color:var(--text);background:#202733;border:1px solid var(--line);border-radius:8px;padding:8px 18px;cursor:pointer;white-space:nowrap}
+button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.dim{color:var(--dim);font-size:13px}
+.num{font-variant-numeric:tabular-nums}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0}
+.seg button[aria-pressed=true]{background:var(--text);color:#0c0f13;font-weight:700;opacity:1}
+#start{background:var(--ok);border-color:var(--ok);color:#04170e;font-weight:700}
+#clock{font-size:22px;font-weight:700;min-width:4.2em;direction:ltr;text-align:center}
+#stop{background:var(--bad);border-color:var(--bad);color:#1d0303;font-weight:800;font-size:18px;padding:9px 40px;margin-inline-start:auto}
+
+.main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:10px;min-height:0}
+/* The frame of the picture tells the mode from the corner of the eye. */
+.view{position:relative;background:#000;border:4px solid var(--mode);border-radius:12px;overflow:hidden;min-height:260px;display:flex;align-items:center;justify-content:center}
+.view img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+.view.stale img{filter:grayscale(1) brightness(.35)}
+.tag{position:absolute;top:0;right:50%;transform:translateX(50%);background:var(--mode);color:#0c0f13;font-weight:700;padding:3px 18px 5px;border-radius:0 0 10px 10px}
+.hud{position:absolute;inset:auto 0 0 0;padding:30px 16px 10px;display:grid;grid-template-columns:110px minmax(0,1fr) 110px;gap:14px;align-items:end;direction:ltr;background:linear-gradient(transparent,#000c 45%)}
+.hud b{display:block;font-size:34px;line-height:1.05;font-weight:700}
+.hud .c{text-align:center}
+.steer{position:relative;height:14px;border-radius:7px;background:#ffffff2e;margin:6px 0 4px}
+.steer i{position:absolute;top:0;bottom:0;border-radius:7px;background:var(--wheel)}
+.steer em{position:absolute;left:50%;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:#fff}
+.steer u{position:absolute;top:-6px;width:4px;height:26px;margin-left:-2px;background:repeating-linear-gradient(var(--ghost) 0 6px,var(--bg) 6px 10px);box-shadow:0 0 0 1px var(--bg)}
+.ends{display:flex;justify-content:space-between;font-size:12px;color:#d4dbe4}
+#ghostText{color:var(--ghost)}
+
+.help{position:relative;max-width:460px;padding:20px 24px;background:#151a21f2;border:1px solid var(--line);border-radius:12px;margin:14px}
+.help h2{margin:0 0 8px;font-size:21px}
+.help ol{margin:10px 0 0;padding-inline-start:22px}.help li{margin:4px 0}
+
+.side{display:flex;flex-direction:column;gap:10px;min-height:0}
+#decision{font-size:23px;font-weight:700;line-height:1.25}
+.facts{display:grid;grid-template-columns:1fr auto;gap:3px 12px;margin-top:10px}
+.keys{display:grid;grid-template-columns:repeat(3,50px);gap:5px;justify-content:center;direction:ltr;margin-bottom:8px}
+.keys span{border:1px solid var(--line);border-radius:8px;padding:5px 0;text-align:center;font-weight:700;line-height:1.15}
+.keys small{display:block;font-weight:400;font-size:11px;color:var(--dim)}
+.keys .on{background:var(--wheel);border-color:var(--wheel);color:#06121f}.keys .on small{color:#06121f}
+input[type=range]{width:100%;accent-color:var(--speed);direction:ltr;display:block;margin:6px 0 0}
+.log{overflow:auto;flex:1 1 90px;min-height:90px}
+#log{list-style:none;margin:6px 0 0;padding:0}
+#log li{display:grid;grid-template-columns:46px 1fr;gap:8px;padding:2px 0}
+#log time{color:var(--dim);direction:ltr;text-align:right}
+
+.traces{display:grid;grid-template-columns:120px auto minmax(0,1fr);gap:4px 12px;align-items:center}
+.traces b{font-size:20px;display:block;line-height:1.2}
+canvas{width:100%;height:58px;display:block}
+.axis{align-self:stretch;display:flex;flex-direction:column;justify-content:space-between;font-size:12px;line-height:1.2;color:var(--dim)}
+footer{display:flex;flex-wrap:wrap;gap:4px 20px;color:var(--dim);font-size:13px;align-items:center}
+footer button{margin-inline-start:auto;padding:3px 12px;background:none;color:var(--dim)}
+.dot::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-inline-end:6px}
+@media(max-width:899px){.main{grid-template-columns:minmax(0,1fr)}.view{aspect-ratio:16/10;min-height:0}.help{padding:10px 14px;margin:30px 8px 8px;font-size:13px}.help h2{font-size:17px}#stop{order:9;flex:1 1 100%;margin:0}.hud{grid-template-columns:70px minmax(0,1fr) 70px;gap:8px}.hud b{font-size:24px}.traces{grid-template-columns:84px auto minmax(0,1fr);column-gap:8px}.log{max-height:180px}
+/* No room between the two sides: the caption gets its own line. */
+.ends{flex-wrap:wrap}#ghostText:not(:empty){order:1;flex:1 0 100%;text-align:center}}
+/* A low window: smaller cards, so the list of events stays above the graphs in manual too. */
+@media(min-width:900px) and (max-height:719px){.side .card,.traces{padding-block:6px}canvas{height:44px}}
+</style>
+</head>
+<body class="nocam">
+<header>
+  <div class="seg"><button id="auto" aria-pressed="true">אוטומטי</button><button id="manual" aria-pressed="false">ידני</button></div>
+  <button id="start" disabled>התחל נסיעה</button>
+  <span id="clock" class="num">0:00</span>
+  <span id="why" class="dim"></span>
+  <button id="stop">עצור (רווח)</button>
+</header>
+
+<div class="main">
+  <section class="view stale" id="view">
+    <img id="cam" alt="מצלמת המכונית" hidden>
+    <div class="tag" id="tag">מתחבר</div>
+    <div class="help" id="help"><h2 id="helpTitle">מתחבר למצלמה</h2><div id="helpText"></div><ol id="helpList"></ol></div>
+    <div class="hud" id="hud" hidden>
+      <div class="c"><b id="speedText" class="num">0%</b><span class="ends" style="justify-content:center">מהירות</span></div>
+      <div><div class="steer"><i id="steerFill"></i><em></em><u id="ghost" hidden></u></div><div class="ends"><span>שמאלה</span><span id="ghostText"></span><span>ימינה</span></div></div>
+      <div class="c"><b id="wheelText" class="num">0%</b><span class="ends" style="justify-content:center" id="wheelSide">ישר</span></div>
+    </div>
+  </section>
+
+  <div class="side">
+    <section class="card">
+      <div id="decision">ממתין לתמונה</div>
+      <div id="reason" class="dim"></div>
+      <div class="facts" id="facts">
+        <span>קו האמצע</span><b id="line"></b>
+        <span>רואה קדימה</span><b id="visible" class="num"></b>
+        <span>הקו ביחס למכונית</span><b id="offset" class="num"></b>
+      </div>
+    </section>
+    <section class="card" id="pad" hidden>
+      <div class="keys"><i></i><span data-k="KeyW">W<small>גז</small></span><i></i><span data-k="KeyA">A<small>שמאלה</small></span><span data-k="KeyS">S<small>בלם</small></span><span data-k="KeyD">D<small>ימינה</small></span></div>
+      <label class="dim">מהירות כשלוחצים גז: <b id="capText" class="num"></b><input type="range" id="cap" min="0" max="100" value="15"></label>
+    </section>
+    <section class="card log"><div class="dim">מה קרה בנסיעה</div><ul id="log"></ul></section>
+  </div>
+</div>
+
+<section class="card traces" aria-label="10 השניות האחרונות">
+  <div><b id="traceWheel" class="num" style="color:var(--wheel)">0%</b><span class="dim">הגה, 10 שניות</span></div><div class="axis"><span>ימינה</span><span>שמאלה</span></div><canvas id="gWheel"></canvas>
+  <div><b id="traceSpeed" class="num" style="color:var(--speed)">0%</b><span class="dim">מהירות, 10 שניות</span></div><i></i><canvas id="gSpeed"></canvas>
+</section>
+
+<footer><span id="link" class="dot"></span><span id="fps"></span><span id="ms"></span><span id="rec"></span><span id="src"></span><button id="quit">סגור דאשבורד</button></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+const PAGE_ID = Math.random().toString(36).slice(2);
+const DRIVE_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD"];
+const keys = new Set(), history = [], frameTimes = [];
+let seq = 0, busy = false, lastOk = performance.now(), sliding = false, before = {}, closed = false;
+
+// ---- talking to the program ----
+async function send(extra = {}) {
+  if (closed) return;
+  busy = true;
+  try {
+    const reply = await fetch("/api", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({id: PAGE_ID, seq: ++seq, keys: [...keys], ...extra}), signal: AbortSignal.timeout(1000)});
+    if (!reply.ok) throw new Error(reply.status);
+    const state = await reply.json();
+    if (closed) return;  // an older reply: it must not bring a closed page back to life
+    lastOk = performance.now();
+    show(state);
+  } catch (error) {
+    if (error instanceof TypeError || error.name === "TimeoutError") offline(); else console.error(error);
+  }
+  busy = false;
+}
+
+// One picture at a time: the next is asked for only after this one arrived, so the picture is never an old one from a queue.
+async function pictures() {
+  let after = 0, url = null;
+  while (!closed) {
+    try {
+      const reply = await fetch("/frame?after=" + after, {signal: AbortSignal.timeout(3000)});
+      if (reply.status === 200) {
+        after = +reply.headers.get("X-Frame");
+        const next = URL.createObjectURL(await reply.blob());
+        $("cam").src = next; $("cam").hidden = false;
+        if (url) URL.revokeObjectURL(url);
+        url = next;
+        const now = performance.now();
+        frameTimes.push(now);
+        while (now - frameTimes[0] > 2000) frameTimes.shift();
+        await new Promise(requestAnimationFrame);
+      }
+    } catch { await new Promise(done => setTimeout(done, 500)); }
+  }
+}
+
+// ---- what the page says ----
+const HELP = {
+  connecting: ["מתחבר למצלמה", "זה לוקח כמה שניות.", []],
+  no_network: ["המכונית לא עונה", "המחשב לא מצליח להגיע אליה. ממשיך לנסות לבד.",
+    ["המכונית דלוקה והסוללה טעונה", "המחשב מחובר ל-WiFi של המכונית, לא לרשת הבית", "אין VPN פעיל במחשב"]],
+  no_video: ["המכונית עונה, אבל אין וידאו", "ממשיך לנסות לבד.",
+    ["לסגור כל תוכנה אחרת שמציגה את המצלמה: אפליקציה בטלפון, מרוץ או תוכנית אחרת", "אם זה נמשך, לכבות ולהדליק את המכונית"]],
+  lost: ["התמונה נעלמה, המכונית קיבלה עצירה", "מתחבר מחדש לבד.", ["לבדוק שהמחשב עדיין על ה-WiFi של המכונית", "לקרב את המחשב למכונית"]],
+  ended: ["הסרטון נגמר", "כדי לראות שוב, מפעילים את הדאשבורד מחדש.", []],
+  offline: ["התוכנית במחשב לא עונה", "אם היא נסגרה, אולי אף אחד לא שלח למכונית עצירה והיא עדיין נוסעת.", ["קודם כול: אם המכונית נוסעת, להרים אותה מהרצפה", "לבדוק שהחלון השחור (הטרמינל) עדיין פתוח", "להפעיל שוב את הדאשבורד"]],
+  crashed: ["תקלה בתוכנית, המכונית קיבלה עצירה", "הפרטים כתובים בחלון השחור (הטרמינל).", ["אם התמונה לא חוזרת לבד, להפעיל שוב את הדאשבורד"]],
+  closed: ["הדאשבורד נסגר", "אפשר לסגור את הלשונית.", []],
+};
+
+function help(kind) {
+  $("help").hidden = !kind;
+  $("hud").hidden = !!kind;
+  $("view").classList.toggle("stale", !!kind);
+  if (!kind || $("help").dataset.kind === kind) { if (!kind) $("help").dataset.kind = ""; return; }
+  $("help").dataset.kind = kind;
+  const [title, body, steps] = HELP[kind];
+  text("helpTitle", title); text("helpText", body);
+  $("helpList").replaceChildren(...steps.map(step => { const li = document.createElement("li"); li.textContent = step; return li; }));
+}
+
+function offline() {
+  if (!closed && performance.now() - lastOk < 1200) return;
+  document.body.className = "nocam";
+  text("tag", closed ? "סגור" : "אין חיבור");
+  help(closed ? "closed" : "offline");
+  $("start").disabled = true;
+  text("link", closed ? "סגור" : "אין חיבור לתוכנית"); $("link").style.setProperty("--c", "var(--bad)");
+}
+
+const side = wheel => wheel > 50 ? "ימינה" : wheel < 50 ? "שמאלה" : "ישר";
+const strength = wheel => Math.abs(wheel - 50) * 2 + "%";
+const turn = wheel => wheel > 55 ? "right" : wheel < 45 ? "left" : "straight";
+const FOLLOWING = ["FOLLOW", "TRACK"];
+
+function explain(s) {
+  if (s.link !== "live") return ["ממתינה לתמונה", "בלי תמונה המכונית לא נוסעת"];
+  const t = turn(s.pilot_wheel);
+  if (s.mode === "manual" && s.running)
+    return ["אתה נוהג", "האוטומט היה " + {right: "פונה ימינה", left: "פונה שמאלה", straight: "ממשיך ישר"}[t]];
+  if (!s.running) return ["עומדת", s.line_found ? "רואה את הקו ומוכנה לנסיעה" : "לא רואה את קו האמצע. כדאי להזיז אותה"];
+  if (FOLLOWING.includes(s.state)) return {
+    right: ["פונה ימינה", "הקו שלפניה הולך ימינה"], left: ["פונה שמאלה", "הקו שלפניה הולך שמאלה"],
+    straight: ["נוסעת ישר", "הקו ישר לפניה"]}[t];
+  return {
+    HOLD: ["מחזיקה כיוון", "הקו קפץ פתאום, היא מחכה לראות אם זה אמיתי"],
+    MEMORY: ["נוסעת לפי הזיכרון", "הקו נעלם לרגע, היא זוכרת איפה הוא היה"],
+    SEARCH: ["מחפשת את הקו", "פונה לצד שבו ראתה אותו לאחרונה"],
+    RECOVER: ["מחפשת את הקו", "פונה לצד שבו ראתה אותו לאחרונה"],
+    SCAN: ["לומדת את המסלול", "מחפשת את קו האמצע לפני שהיא זזה"],
+    RETRY: ["מנסה שוב", "זזה לאט כדי למצוא את הקו"],
+    STOPPED: ["עצרה לבד", "לא מצאה את הקו"],
+  }[s.state] || ["נוסעת לבד", s.state];
+}
+
+const FULL_TIME = "60 s are over";  // the last frame of a full drive comes at 59.9 s, so its clock would say 0:59
+const STOPS = {"stop button": "נעצרה בכפתור עצור", "the page stopped answering": "נעצרה כי הדף לא ענה", [FULL_TIME]: "נעצרה אחרי 60 שניות",
+  "no picture from the camera": "נעצרה כי לא הייתה תמונה", "no new frame in time": "נעצרה כי לא הגיעה תמונה בזמן", "error": "נעצרה בגלל תקלה בתוכנית"};
+const minutes = seconds => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
+
+function log(message, seconds) {
+  const li = document.createElement("li"), time = document.createElement("time"), span = document.createElement("span");
+  time.textContent = seconds == null ? "" : minutes(seconds); span.textContent = message;
+  li.append(time, span); $("log").prepend(li);
+  while ($("log").children.length > 40) $("log").lastChild.remove();
+}
+
+function events(s, decision) {
+  if (s.link !== before.link && before.link) {
+    if (s.link === "live") log("המצלמה מחוברת"); else if (before.link === "live") log("התמונה נעלמה");
+  }
+  if (s.running && !before.running) { $("log").replaceChildren(); log(s.mode === "manual" ? "התחלת נהיגה ידנית" : "התחלת נהיגה אוטומטית", 0); }
+  if (!s.running && before.running) log(STOPS[s.reason] || s.reason, s.reason === FULL_TIME ? 60 : before.drive_s);
+  // A decision goes into the list only after it lasted 0.3 s, so a flicker does not fill it.
+  const now = performance.now();
+  if (decision !== before.decision) before.since = now;
+  else if (s.running && s.mode === "auto" && decision !== before.logged && now - before.since > 300) { log(decision, s.drive_s); before.logged = decision; }
+  before = {...before, link: s.link, running: s.running, drive_s: s.drive_s, decision, logged: s.running ? before.logged : null};
+}
+
+function show(s) {
+  const manual = s.mode === "manual", live = s.link === "live";
+  document.body.className = !live ? "nocam" : s.running ? s.mode : "";
+  text("tag", !live ? "אין תמונה" : !s.running ? "עומדת" : !s.driver ? "נשלטת מחלון אחר" : manual ? "ידני" : "אוטומטי");
+  help(live ? "" : s.link === "stalled" ? "lost" : s.link === "lost" ? (s.link_error in HELP ? s.link_error : "lost") : s.link);
+  $("auto").setAttribute("aria-pressed", !manual); $("manual").setAttribute("aria-pressed", manual);
+  $("auto").disabled = $("manual").disabled = s.running;
+  $("start").disabled = s.running || !live;
+  $("pad").hidden = !manual;
+  if (s.drive_s != null) text("clock", minutes(s.drive_s)); else if (s.reason === FULL_TIME) text("clock", "1:00");
+  text("why", s.running ? "" : STOPS[s.reason] || "");
+  const [decision, reason] = explain(s);
+  text("decision", decision); text("reason", reason);
+  events(s, decision);
+  $("facts").hidden = !live;
+  text("line", s.line_found ? "נמצא" : "לא נמצא"); $("line").style.color = s.line_found ? "var(--ok)" : "var(--bad)";
+  for (const id of ["visible", "offset"]) $(id).hidden = $(id).previousElementSibling.hidden = s.visible_cm == null;
+  if (s.visible_cm != null) {
+    text("visible", s.line_found ? Math.round(s.visible_cm) + " ס\"מ" : "—");
+    const cm = Math.round(Math.abs(s.offset_cm));
+    text("offset", !s.line_found ? "—" : cm === 0 ? "באמצע" : cm + " ס\"מ " + (s.offset_cm > 0 ? "מימין" : "משמאל"));
+  }
+  text("speedText", s.speed + "%"); text("wheelText", strength(s.wheel)); text("wheelSide", side(s.wheel));
+  $("steerFill").style.left = Math.min(50, s.wheel) + "%"; $("steerFill").style.width = Math.abs(s.wheel - 50) + "%";
+  $("ghost").hidden = !manual; $("ghost").style.left = s.pilot_wheel + "%";
+  text("ghostText", manual ? "מקווקו: מה האוטומט היה עושה" : "");
+  text("traceWheel", s.wheel === 50 ? "ישר" : strength(s.wheel) + " " + side(s.wheel)); text("traceSpeed", s.speed + "%");
+  $("cap").disabled = s.running && !s.driver;  // the program refuses it too
+  if (!sliding) $("cap").value = s.manual_speed;
+  text("capText", s.manual_speed + "%");
+  text("link", live ? "מצלמה מחוברת" : s.link === "ended" ? "הסרטון נגמר" : s.link === "crashed" ? "תקלה בתוכנית" : "מצלמה לא מחוברת");
+  $("link").style.setProperty("--c", live ? "var(--ok)" : "var(--bad)");
+  const span = frameTimes.length > 1 ? (frameTimes.at(-1) - frameTimes[0]) / 1000 : 0;
+  text("fps", live && span ? Math.round((frameTimes.length - 1) / span) + " תמונות בשנייה" : "");
+  text("ms", live && s.pilot_ms != null ? "זמן החלטה " + Math.round(s.pilot_ms) + " אלפיות" : "");
+  text("rec", s.recording ? "מקליט" : ""); $("rec").className = s.recording ? "dot" : ""; $("rec").style.setProperty("--c", "var(--bad)"); $("rec").title = s.recording || "";
+  text("src", (s.source === "sim" ? "סימולטור" : "מכונית אמיתית") + ", טייס " + s.pilot + ", עד " + s.auto_speed + "% באוטומטי");
+  const now = performance.now() / 1000;
+  history.push({t: now, wheel: s.wheel, speed: s.speed, ghost: manual ? s.pilot_wheel : null});
+  while (now - history[0].t > 10) history.shift();
+  trace("gWheel", now, [["ghost", "#ffb3e0", [6, 4]], ["wheel", "#58a9ff", []]], 50);
+  trace("gSpeed", now, [["speed", "#ff9d42", []]], 0);
+}
+
+function trace(id, now, lines, base) {
+  const canvas = $(id), scale = devicePixelRatio;
+  const w = canvas.width = canvas.clientWidth * scale, h = canvas.height = canvas.clientHeight * scale;
+  const g = canvas.getContext("2d"), y = v => h - 3 * scale - (h - 6 * scale) * v / 100, x = p => w * (1 - (now - p.t) / 10);
+  g.strokeStyle = "#39434f"; g.lineWidth = scale; g.beginPath(); g.moveTo(0, y(base)); g.lineTo(w, y(base)); g.stroke();
+  for (const [key, colour, dash] of lines) {
+    const points = history.filter(p => p[key] != null);
+    if (points.length < 2) continue;
+    g.beginPath(); points.forEach((p, i) => i ? g.lineTo(x(p), y(p[key])) : g.moveTo(x(p), y(p[key])));
+    g.strokeStyle = colour; g.lineWidth = 2 * scale; g.setLineDash(dash.map(d => d * scale)); g.stroke(); g.setLineDash([]);
+    if (!dash.length) { g.lineTo(w, y(base)); g.lineTo(x(points[0]), y(base)); g.globalAlpha = .18; g.fillStyle = colour; g.fill(); g.globalAlpha = 1; }
+  }
+}
+
+// ---- keys ----
+function light() { for (const el of document.querySelectorAll("[data-k]")) el.classList.toggle("on", keys.has(el.dataset.k)); }
+function release() { if (keys.size) { keys.clear(); light(); send(); } }
+// event.code is the place of the key, so Hebrew or English layout gives the same result.
+addEventListener("keydown", e => {
+  if (e.key === "Meta") { release(); return; }  // while Cmd is down a Mac sends no keyup for the other keys
+  if (e.code === "Space") { e.preventDefault(); keys.clear(); light(); if (!e.repeat) send({action: "stop"}); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey || !DRIVE_KEYS.includes(e.code)) return;
+  e.preventDefault();
+  if (!keys.has(e.code)) { keys.add(e.code); light(); send(); }
+});
+addEventListener("keyup", e => {
+  if (e.key === "Meta") { release(); return; }
+  if (e.code === "Space") e.preventDefault();
+  if (keys.delete(e.code)) { light(); send(); }
+});
+addEventListener("blur", release);
+// The right-click menu would take the keyup, and the key would stay "held".
+addEventListener("contextmenu", e => { e.preventDefault(); release(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) release(); });
+
+const click = (id, action) => $(id).addEventListener("click", () => { $(id).blur(); send(action); });
+click("start", {action: "start"}); click("stop", {action: "stop"});
+click("auto", {action: "mode", mode: "auto"}); click("manual", {action: "mode", mode: "manual"});
+$("quit").addEventListener("click", async () => { await send({action: "quit"}); closed = true; offline(); });
+$("cap").addEventListener("input", () => { sliding = true; send({action: "speed", speed: +$("cap").value}); });
+$("cap").addEventListener("change", () => { sliding = false; $("cap").blur(); });
+
+setInterval(() => { if (!busy) send(); else offline(); }, 100);
+pictures();
+</script>
+</body>
+</html>

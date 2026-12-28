@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- The only page a phone gets before it typed the code that the terminal shows. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>קוד כניסה</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-content:center;padding:20px;background:#0c0f13;color:#edf1f6;font:18px/1.4 system-ui,Arial,sans-serif;text-align:center}
+h1{font-size:26px;margin:0 0 6px}p{margin:0 0 18px;color:#9aa6b6}
+form{display:grid;gap:12px}
+input,button{font:inherit;width:100%;height:60px;border-radius:12px;border:1px solid #29313d;text-align:center}
+input{font-size:28px;letter-spacing:4px;direction:ltr;background:#151a21;color:inherit}
+button{background:#41d392;color:#04170e;font-weight:700}
+#error{min-height:2.8em;margin:12px 0 0;color:#ff6161}
+</style>
+</head>
+<body>
+<main>
+<h1>המכונית</h1>
+<p>הקוד כתוב במחשב, בחלון השחור (הטרמינל).</p>
+<form id="form">
+  <input id="code" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="קוד כניסה" required>
+  <button>כניסה</button>
+</form>
+<p id="error" role="alert"></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const ERRORS = {401: "הקוד לא נכון. כדאי לבדוק שוב במחשב.", 429: "יותר מדי ניסיונות. לחכות דקה ולנסות שוב."};
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const reply = await fetch("/login", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({code: $("code").value.trim()})});
+    if (reply.ok) location.reload(); else $("error").textContent = ERRORS[reply.status] || "תקלה " + reply.status;
+  } catch { $("error").textContent = "אין קשר למחשב. לבדוק שהטלפון על אותו WiFi."; }
+});
+</script>
+</body>
+</html>

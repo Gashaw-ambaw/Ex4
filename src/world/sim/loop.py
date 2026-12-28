@@ -6,10 +6,18 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Callable
 
+import cv2
+import numpy as np
+
 from src.common import Frame, Pilot, PilotOutput
 
 from .lap import LapTracker
 from .simulator import SimCommandSink, SimFrameSource, Simulator
+
+# The car body seen from its rear axle, cm (the point the simulator moves).
+BODY_BACK_CM = 1.6  # ESTIMATE, waits for a ruler measurement
+BODY_FRONT_CM = 5.6  # ESTIMATE, waits for a ruler measurement
+BODY_HALF_WIDTH_CM = 1.5  # MEASURED with a ruler 2026-12-19: width 3.0 cm (docs/world/car_day.md)
 
 
 @dataclass
@@ -46,6 +54,27 @@ def offroad_spans(track, path: list[tuple[float, float, float]], hz: int) -> lis
             spans.append((i / hz, None))
             off = True
     return spans
+
+
+def body_over_cm(track, path: list[tuple[float, float, float]]) -> list[float]:
+    """For every car position: how far (cm) the worst of its four corners is outside the road; 0 = all inside.
+    This sees the light touches that offroad_spans misses, because that one looks at the rear axle only."""
+    scale = track.p.px_per_cm
+    pad = 20 * scale  # a margin around the mat, so a corner beyond the mat counts as off the road
+    road = np.pad(track.road, pad)
+    outside = cv2.distanceTransform(1 - road, cv2.DIST_L2, 5)  # pixels to the nearest road pixel, 0 on the road
+    height, width = road.shape
+    over = []
+    for x, y, th in path:
+        c, s = math.cos(th), math.sin(th)
+        worst = 0.0
+        for forward in (-BODY_BACK_CM, BODY_FRONT_CM):
+            for right in (-BODY_HALF_WIDTH_CM, BODY_HALF_WIDTH_CM):
+                col = int((x + forward * c - right * s) * scale) + pad
+                row = int((y + forward * s + right * c) * scale) + pad
+                worst = max(worst, float(outside[min(max(row, 0), height - 1), min(max(col, 0), width - 1)]))
+        over.append(worst / scale)
+    return over
 
 
 def drive(

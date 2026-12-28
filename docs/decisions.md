@@ -16,8 +16,8 @@ The yellow line on the overlay is the path that follows the detected dashed line
 Why: consistent with D1.
 
 ## D3 — "Training" means tuning
-Training = automatic tuning of a classic controller's parameters in the simulator, then a check on the real videos.
-No neural network.
+Training = tuning a classic controller by hand, one change at a time, scored in the simulator, then checked on real videos and
+on the car. No neural network. (Changed 2026-12-28: it said "automatic tuning", which we did not build.)
 Why: feasible in two weeks, easy to explain, needs no GPU or dataset.
 
 ## D4 — CSV content
@@ -45,6 +45,10 @@ Why: gives "real time" a number we can test.
 Per race: a CSV in `outputs/races/<date>_<name>.csv` (committed to git) and the original and overlay videos
 (shared by Drive link, never in git). PILOT writes the CSV, WORLD records the videos.
 Why: the assignment asks for all three; videos are too large for git.
+Update 2026-12-24: each race has its own folder `outputs/races/<date>_<name>/` (a repeated name gets `_2`), with
+two more files: `_telemetry.csv` (one row per processed frame: pilot state, commands, loop times) and `_meta.json`
+(options, git commit, times, end reason). The CSV and JSON files are committed. Earlier races stay where they are.
+Why: to see afterwards what the pilot decided and with which settings, and no race overwrites another.
 
 ## D27 — Folder layout by zone
 `src/common/` (the contract), `src/pilot/`, `src/world/` (the simulator inside `src/world/sim/`). `tests/` and `docs/`
@@ -52,7 +56,8 @@ follow the same zones. Each zone owner arranges the inside of their own folders.
 Why: so that each of us works in our own zone without conflicts.
 
 ## D28 — One entry point
-`run.py` is the only way to start things, with sub-commands (overlay, sim, tune, benchmark, race, app).
+`run.py` starts `sim`, `race`, `dashboard` and `probe`. The overlay on videos and the benchmark tools run with `python -m`.
+(Changed 2026-12-28 to match the code.)
 Main writer: WORLD.
 Why: a simple, same command on macOS and Windows.
 
@@ -108,3 +113,7 @@ The earlier, longer version (with the proposals that were not agreed) is in git 
 ## D43 — The race videos are written in the background, at the measured camera rate
 `RaceRecorder` writes each video in its own thread, with a queue of 16 frames, and never drops a frame (D4). The car videos use `CAR_STREAM_FPS` = 25.8 (MEASURED: 3 race CSVs of 2026-12-19, 25.7 to 26.2 rows per second); a `--video` file keeps its own rate. At the end of a race `run.py` prints one line: frames processed, skipped and written, loop rate, camera rate, queue peaks, time the loop waited for a full queue.
 Why: writing both files took about as long as one camera frame (MEASURED by B on the laptop: about 19 ms each, 38.5 ms between frames), so the loop fell behind and then wrote more repeated frames. The stream reports 30 but the camera sends about 26, so the videos played about 15 % too fast. Two threads need 14-16 ms per frame against 21 ms one after the other (MEASURED by B, noisy 1280x720 frames), so the gain is about 30 %, not half; the summary line shows on car day whether it is enough.
+
+## D44 — `trial` is the default pilot
+`run.py` uses the pilot of `src/pilot/trial/` when `--pilot` is not given. The older `LanePilot` stays (`--pilot default` or `real`).
+Why: on our own track `trial` drove several laps without the car centre leaving the road, while the older pilot left the road on the current sheet (car, 2026-12-23) and finished no lap on road1 and track1 in the simulator (MEASURED, [benchmark](benchmark.md)). Known risk: on the lecturer's videos it finds the line less often (84.0 % against 96.9 % of frames, MEASURED 2026-12-28).

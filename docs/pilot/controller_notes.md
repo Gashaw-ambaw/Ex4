@@ -1,5 +1,8 @@
 # Controller notes (PILOT) — lane estimate → wheel % and speed %
 
+> Work log of the **older pilot** (`LanePilot`, `--pilot default` / `real`): how its controller works and where its numbers come from.
+> The default pilot is `trial` since 2026-12-28: see [SDD](../sdd.md) and [benchmark](../benchmark.md).
+
 Scope: the real `Pilot` of the contract (R2, R7, R14, R15): `LanePilot` = `LaneDetector` (see
 [vision_notes.md](vision_notes.md)) + `LaneController`. Decisions used: D1 (follow the dashed middle
 line), D7/D8 (newest frame, real time), command range 0–100 with 50 = straight
@@ -138,7 +141,7 @@ they are dominated by where the detector fails (Limits), not by the car values.
 
 ## Numbers on the lecturer's videos (MacBook, 2026-12-02)
 
-`python -m src.pilot.overlay_video` (LanePilot, default) vs. `--pilot placeholder`. "Wheel change"
+`python -m src.pilot.overlay_video` (LanePilot, default) vs. `--pilot placeholder` (removed 2026-12-28). "Wheel change"
 = |wheel(n) − wheel(n−1)| between consecutive frames. ms = detection + control per 848×478 frame.
 
 | Video | Frames | Placeholder: mean / max change, jumps > 20 | LanePilot: mean / max change, jumps > 20 | Mean speed % | Frames at speed 0 | ms mean / p95 |

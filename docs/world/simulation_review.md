@@ -4,8 +4,21 @@
 Our own small OpenCV simulator, in `src/world/sim/`. It plugs into the frozen contract
 (`FrameSource` / `CommandSink`), so the same pilot code runs on the real car and in the simulator (FR-10).
 
-Rejected: Donkey Car and tinycarlo. Both were tried on Windows. Neither can load our K6 mat or the second track,
-and both would need a larger adapter than writing the renderer ourselves.
+Why: the tracks are flat printed sheets, so one photo from above and a camera model give an image close to the real video. No
+ready simulator we found shows our sheets.
+
+## Simulators compared
+Checked on 2026-12-02 and 2026-12-03. "Tried" = installed and run by us on Windows; "read" = from its documentation only.
+
+| Simulator | Checked | Picture from the car | Our track | Motion | Install and speed | Verdict |
+|---|---|---|---|---|---|---|
+| [gym-donkeycar](https://github.com/tawnkramer/gym-donkeycar) | tried | yes, a real FPV view | no: only built-in scenes; we found no documented way to load our own without Unity | Unity physics, not fitted to our car | 225 MB program, about 20 fps (MEASURED) | closest, but the track looks different from ours |
+| [tinycarlo](https://github.com/danielriege/tinycarlo) | tried | no: coloured lines on black | own maps are possible, but only as lines | kinematic, real car sizes can be set | `pip`, about 140 fps (MEASURED) | not an FPV picture |
+| [gym-duckietown](https://github.com/duckietown/gym-duckietown) | read | yes, with a fisheye lens | no: built from square tiles | small two-wheel robot, no steering wheels | WSL2 on Windows | wrong track and wrong vehicle |
+| [CARLA](https://carla.readthedocs.io/en/0.9.14/start_quickstart/) | read | yes | no: full-size roads | full-size cars | about 20 GB, graphics card with 6 GB | too heavy for a student laptop |
+| **Our own (OpenCV)** | built | yes, fitted to the K6 video | yes, from a photo | bicycle model, or our car as measured | `pip`, no graphics card | **chosen** |
+
+The lecturer also allows building our own simulator, if it looks like the real thing.
 
 ## How it works
 - Camera: flat floor, pinhole plus barrel distortion, from the parameters (height, pitch, field of view, K1).
@@ -33,9 +46,9 @@ MEASURED from overhead and car videos (teammate A, 2026-12-13) unless marked.
 
 | Value | Number |
 |---|---|
-| Turn radius at full lock, rear axle | right 12.9 cm, left 15.6 cm |
+| Turn radius at full lock, rear axle | right 12.9 cm, left 13.6 cm (left: byte 0x30, B, 2026-12-24) |
 | Straight speed by throttle byte | 16.3 cm/s (0x93) to 32.8 cm/s (0x9B) |
-| Command to first motion | 400 ms |
+| Command to first motion | 400 ms (the default). With today's video stream the whole loop is 0.21-0.23 s (MEASURED 2026-12-25), so use `--delay-ms 200` |
 | Speed lost at full lock | 45 % at low throttle, 20 % at high |
 | Camera height, wheelbase | 3.4 cm, 4.0 cm (photo with a bank card, +-10 %) |
 | Camera pitch | -2.3 deg (from the horizon in the race video, indirect) |
@@ -47,7 +60,7 @@ MEASURED from overhead and car videos (teammate A, 2026-12-13) unless marked.
 - Detected path vs the real dashes: median 0.56 cm (the 90th percentile, 5.4 cm, is an upper bound).
 - Sharpness: real median 424 (39 real frames), simulator 314 (inside the real 10th-90th percentile range 133-697).
 
-**Motion** (closed-loop runs on `track1` with `--car real` and the settings of three real races; MEASURED in the
+**Motion** (older pilot, closed-loop runs on `track1` with `--car real` and the settings of three real races; MEASURED in the
 simulator, 2026-12-13, seed 1. Real car: MEASURED by A from the race videos and CSVs):
 
 | Race | Simulator leaves the line | Real car (watched by A) |
@@ -65,12 +78,18 @@ essai23 is within 1 s (ESTIMATE). So the place is similar and the timing is clos
 same event). The first touch of 4-5 s in the simulator is the 1 cm touch in the first corner, not the failure.
 
 ## Lap results
-MEASURED in the simulator, K6, stock car, default pilot:
+Default pilot `trial`, MEASURED in the simulator, 2026-12-28, seed 1, 0 departures in all three:
+- K6, stock car, `--speed 30`: 28.9 s.
+- `road1` 15.2 s and `track1` 13.8 s, with `--car real --speed 56 --throttle-max 0xA0 --delay-ms 200`.
+- The real car on our copy of road1 needs 12.7-14.9 s per lap (MEASURED from above, 2026-12-27, [benchmark](../benchmark.md)).
+- With random cars (`random_bench`), forward on `track1` is still weak: 3 of 8 full laps.
+
+Older pilot (`--pilot default`), MEASURED in the simulator, K6, stock car:
 - 2026-12-13, seed 1: 57.25 s at 15 % and 39.45 s at 30 %, 0 departures, 15/15 checkpoints.
 - 2026-12-08, seeds 1..5: 25/25 clean laps at 15-40 % ([benchmark](../benchmark.md)).
 
 ## Known gaps
-- No clean lap on `track1` has been verified with the current measured-car model.
+- The default delay of `--car real` (400 ms) is too long for `trial`: it leaves the road.
 - With the wheel at 50 the simulated car drifts on a curvature of 0.12 1/m; the car was MEASURED (by A) at 0.13 to
   0.36 1/m.
 - Off-road is checked at one point, the rear axle, not at "half of the car" (D38).

@@ -1,0 +1,169 @@
+<!doctype html>
+<!-- The phone page: watch, start, stop, maximum speed. It never steers (D5), and the server refuses it too. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>המכונית</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0c0f13;--card:#151a21;--line:#29313d;--text:#edf1f6;--dim:#9aa6b6;--wheel:#58a9ff;--speed:#ff9d42;--ok:#41d392;--bad:#ff6161}
+*{box-sizing:border-box;touch-action:manipulation}
+[hidden]{display:none!important}
+/* Two rows: what may scroll on a small phone, and the STOP button, which never moves. */
+body{margin:0;height:100vh;height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto;background:var(--bg);color:var(--text);font:17px/1.35 system-ui,Arial,sans-serif;-webkit-user-select:none;user-select:none}
+main{overflow:auto;display:flex;flex-direction:column;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 12px 12px}
+header{display:flex;justify-content:space-between;align-items:center}
+.num{font-variant-numeric:tabular-nums;direction:ltr}
+.dim{color:var(--dim);font-size:15px}
+#tag{padding:4px 16px;border-radius:99px;font-weight:700;color:#0c0f13;background:var(--dim)}
+#tag.go{background:var(--ok)}#tag.bad{background:var(--bad)}
+#clock{font-size:24px;font-weight:700}
+.view{position:relative;flex:none;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
+.view img{width:100%;height:100%;object-fit:contain}
+.view.stale img{filter:grayscale(1) brightness(.3)}
+#help{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:14px;gap:6px}
+#help b{font-size:19px}
+.numbers{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.numbers .card{text-align:center}
+.numbers b{display:block;font-size:40px;line-height:1.1}
+.steer{position:relative;height:10px;border-radius:5px;background:#ffffff2e;margin-top:8px;direction:ltr}
+.steer i{position:absolute;top:0;bottom:0;border-radius:5px;background:var(--wheel)}
+.steer em{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff}
+label{display:flex;justify-content:space-between;align-items:baseline}
+label b{font-size:22px;color:var(--speed)}
+input[type=range]{width:100%;height:48px;margin:0;accent-color:var(--speed);direction:ltr;touch-action:none}
+button{font:inherit;font-weight:800;border:0;border-radius:14px;width:100%}
+button:disabled,input:disabled{opacity:.4}
+#start{flex:none;height:64px;font-size:21px;background:var(--ok);color:#04170e}
+nav{padding:10px 12px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#stop{height:92px;font-size:32px;background:var(--bad);color:#1d0303}
+#stop:active{filter:brightness(1.3)}
+</style>
+</head>
+<body>
+<main>
+  <header><span id="tag">מתחבר</span><span id="clock" class="num">0:00</span></header>
+  <section class="view stale" id="view"><img id="cam" alt="מצלמת המכונית" hidden><div id="help"><b id="helpTitle">מתחבר</b><span id="helpText"></span></div></section>
+  <section class="numbers">
+    <div class="card"><span class="dim">מהירות</span><b id="speed" class="num" style="color:var(--speed)">0%</b></div>
+    <div class="card"><span class="dim">הגה: <span id="side">ישר</span></span><b id="wheel" class="num" style="color:var(--wheel)">50%</b><div class="steer"><i id="steerFill"></i><em></em></div></div>
+  </section>
+  <div id="why" class="dim" role="status"></div>
+  <section class="card"><label for="max">מהירות מרבית<b id="maxText" class="num"></b></label><input type="range" id="max"><div id="maxWhy" class="dim"></div></section>
+  <button id="start" disabled>התחל נסיעה</button>
+</main>
+<nav><button id="stop">עצור</button></nav>
+
+<script>
+const $ = id => document.getElementById(id);
+const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+const PAGE_ID = Math.random().toString(36).slice(2);
+let seq = 0, waiting = 0, lastOk = performance.now(), newest = 0;
+let stopping = false;  // STOP was pressed and the program did not answer yet: it is sent again and again
+let sliding = false, driving = false;  // driving = this phone started the drive that runs now
+
+// ---- talking to the program ----
+async function send(extra = {}) {
+  const number = ++seq;
+  if (stopping) extra = {action: "stop"};
+  waiting++;
+  try {
+    const reply = await fetch("/api", {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true,
+      body: JSON.stringify({id: PAGE_ID, seq: number, ...extra}), signal: AbortSignal.timeout(600)});
+    if (reply.status === 401) { location.reload(); return; }  // the dashboard was started again: a new code
+    if (!reply.ok) throw new Error(reply.status);
+    const state = await reply.json();
+    if (extra.action === "stop") stopping = false;
+    lastOk = performance.now();
+    if (number > newest) { newest = number; show(state); }  // replies may arrive in another order
+  } catch (error) { console.warn(error); } finally { waiting--; }
+}
+
+// One picture at a time and a short pause: the pictures use the same WiFi as the car's camera.
+async function pictures() {
+  let after = 0, url = null;
+  while (true) {
+    try {
+      if (!document.hidden) {
+        const reply = await fetch("/frame?after=" + after, {signal: AbortSignal.timeout(3000)});
+        if (reply.status === 200) {
+          after = +reply.headers.get("X-Frame");
+          const next = URL.createObjectURL(await reply.blob());
+          $("cam").src = next; $("cam").hidden = false;
+          if (url) URL.revokeObjectURL(url);
+          url = next;
+        }
+      }
+    } catch { /* the message about the connection comes from send() */ }
+    await new Promise(done => setTimeout(done, 80));
+  }
+}
+
+// ---- what the page says ----
+const HELP = {
+  connecting: ["מתחבר למצלמה", "זה לוקח כמה שניות."],
+  no_network: ["המכונית לא עונה", "לבדוק שהיא דלוקה ושהמחשב על ה-WiFi שלה."],
+  no_video: ["המכונית עונה, אבל אין וידאו", "לסגור כל תוכנה אחרת שמציגה את המצלמה."],
+  lost: ["התמונה נעלמה, המכונית קיבלה עצירה", "מתחבר מחדש לבד."],
+  ended: ["הסרטון נגמר", "כדי לראות שוב, מפעילים את הדאשבורד מחדש במחשב."],
+  crashed: ["תקלה בתוכנית, המכונית קיבלה עצירה", "הפרטים כתובים במחשב."],
+  offline: ["אין קשר למחשב", "אם המכונית עדיין נוסעת, להרים אותה מהרצפה."],
+};
+const STOPS = {"stop button": "נעצרה בכפתור עצור", "the page stopped answering": "נעצרה כי הדף לא ענה", "60 s are over": "נעצרה אחרי 60 שניות",
+  "no picture from the camera": "נעצרה כי לא הייתה תמונה", "no new frame in time": "נעצרה כי לא הגיעה תמונה בזמן", "error": "נעצרה בגלל תקלה בתוכנית"};
+
+function help(kind) {
+  $("help").hidden = !kind;
+  $("view").classList.toggle("stale", !!kind);
+  if (kind) { text("helpTitle", HELP[kind][0]); text("helpText", HELP[kind][1]); }
+}
+
+function tag(value, look) { text("tag", value); $("tag").className = look; }
+
+function show(s) {
+  const live = s.link === "live";
+  driving = s.running && s.driver;
+  tag(!live ? "אין תמונה" : !s.running ? "עומדת" : s.mode === "manual" ? "נוהגים מהמחשב" : "נוסעת לבד", !live ? "bad" : s.running ? "go" : "");
+  help(live ? "" : s.link === "stalled" ? "lost" : s.link === "lost" ? (s.link_error in HELP ? s.link_error : "lost") : s.link);
+  if (s.drive_s != null) text("clock", Math.floor(s.drive_s / 60) + ":" + String(Math.floor(s.drive_s % 60)).padStart(2, "0"));
+  else if (s.reason === "60 s are over") text("clock", "1:00");
+  text("speed", s.speed + "%"); text("wheel", s.wheel + "%");
+  text("side", s.wheel > 50 ? "ימינה" : s.wheel < 50 ? "שמאלה" : "ישר");
+  $("steerFill").style.left = Math.min(50, s.wheel) + "%"; $("steerFill").style.width = Math.abs(s.wheel - 50) + "%";
+  text("why", !s.running ? STOPS[s.reason] || "" : s.driver ? "הטלפון הזה מחזיק את הנסיעה: אם הוא ננעל, המכונית נעצרת" : "הנסיעה התחילה ממכשיר אחר. אפשר לעצור גם מכאן");
+  $("start").disabled = s.running || !live || stopping;
+  const fixed = s.auto_min >= s.auto_max;
+  $("max").min = s.auto_min; $("max").max = s.auto_max;
+  $("max").disabled = fixed || (s.running && !s.driver);  // the program refuses it too
+  if (!sliding) { $("max").value = s.auto_speed; text("maxText", s.auto_speed + "%"); }
+  text("maxWhy", fixed ? "קבועה: זו המהירות הנמוכה ביותר שהטייס צריך בפניות, וגם הגבול שנקבע במחשב"
+    : s.auto_min ? `בין ${s.auto_min}% (פחות מזה לא מספיק לפניות) ל-${s.auto_max}%` : `עד ${s.auto_max}%, הגבול שנקבע במחשב`);
+}
+
+function offline() {
+  driving = false;
+  tag("אין קשר", "bad"); help("offline");
+  $("start").disabled = true;
+}
+
+// ---- buttons ----
+function stop() { stopping = true; $("start").disabled = true; send(); }
+$("stop").addEventListener("pointerdown", stop);  // at the touch itself, before the finger is lifted
+$("stop").addEventListener("click", stop);  // for a keyboard or a screen reader, which send no pointerdown
+$("start").addEventListener("click", () => send({action: "start"}));
+$("max").addEventListener("input", () => { sliding = true; text("maxText", $("max").value + "%"); });
+// Sent when the finger is lifted, so a slide over high values does not speed the car up on the way.
+$("max").addEventListener("change", async () => { await send({action: "max_speed", speed: +$("max").value}); sliding = false; });
+// A page nobody sees must not keep the car driving. The silence of a locked phone stops it too, but only after 1.5 s.
+document.addEventListener("visibilitychange", () => { if (document.hidden && driving) stop(); });
+
+setInterval(() => {
+  if (performance.now() - lastOk > 1200) offline();
+  if (!waiting && !document.hidden) send();  // silence of a hidden page = the server stops its drive
+}, 100);
+pictures();
+</script>
+</body>
+</html>

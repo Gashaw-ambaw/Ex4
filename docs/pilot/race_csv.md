@@ -5,8 +5,8 @@ Scope: the race CSV of FR-13 / D4 / D22. Code: `src/pilot/race_csv.py` (`CsvComm
 
 ## Format
 
-- One file per race: `<out_dir>/<name>.csv`; in a race, `outputs/races/<date>_<name>.csv` (D22,
-  same base name as the two race videos).
+- One file per race: `<out_dir>/<name>.csv`; in a race, `outputs/races/<date>_<name>/<date>_<name>.csv`
+  (D22, same folder and base name as the two race videos).
 - Header exactly `time,frame,wheel,speed`, then one row per frame of the **original** video:
   - `time`: timestamp of the frame in seconds since the start of the stream, 3 decimals;
   - `frame`: index of the frame in the original stream (0, 1, 2, ... without gaps);
@@ -39,7 +39,7 @@ In `run_race_cmd`, replace the comment `# Later: + A's CSV sink in sinks (D22).`
 
 ```python
     from src.pilot.race_csv import CsvCommandSink
-    sinks.append(CsvCommandSink(args.out, f"{date.today().isoformat()}_{args.name}"))
+    sinks.append(CsvCommandSink(folder, name))  # folder: this race's own folder, name: its base name
 ```
 
 (Put it after the car/simulator sink: `run_race` closes the sinks in order, so the car still gets

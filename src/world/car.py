@@ -19,7 +19,8 @@ RTSP_URL = "rtsp://172.16.11.1/live/ch00_1"
 BASE_PACKET = bytes.fromhex("ca 47 d5 00 00 00 00 00 66 80 80 80 00 00 80 99")
 STEERING_BYTE, THROTTLE_BYTE, CHECKSUM_BYTE = 9, 10, 14
 CHECKSUM_INPUTS = (9, 10, 11)  # bytes XORed together into the checksum
-STEER_LEFT, STEER_CENTER, STEER_RIGHT = 0x40, 0x80, 0xC0  # lecturer: key A lowers the value (left: ESTIMATE, check on the car)
+# Left goes further than right: at 0x30 the circle is 13.8 cm, at 0x40 16.4 cm (MEASURED 2026-12-24 on the car).
+STEER_LEFT, STEER_CENTER, STEER_RIGHT = 0x30, 0x80, 0xC0  # lecturer: key A lowers the value
 THROTTLE_STOP = 0x80
 # The useful throttle range of the car: MEASURED by A on car day 2026-12-09 (car lifted, byte raised one by one).
 THROTTLE_MIN_MOVE = 0x8E  # smallest value that moves the car
@@ -35,11 +36,17 @@ FPS_FALLBACK = 25.0  # ESTIMATE: frame rate used when a video file or the stream
 FRAME_TIMEOUT_S = 1.0  # ESTIMATE, A's suggestion after essai7: the WiFi stream jumped and 0.3 s stopped a good run (largest gap in essai5/6 was 81 ms)
 FIRST_FRAME_TIMEOUT_S = 5.0  # ESTIMATE, RTSP start takes time; before the first frame the car has no command yet
 STOP_REPEATS = 10  # lecturer's stop_and_center: STOP 10 times, 0.05 s apart (UDP can drop packets)
+# FFmpeg decoder threads for the stream. MEASURED 2026-12-22 on this laptop, a local live H.264 stream at 25.8 fps with the
+# frame number in the picture, time from send to read: OpenCV's default (12 threads here) 495-499 ms, 2 threads 106-112 ms,
+# 1 thread could not keep up (p90 752 ms); the options flags;low_delay|fflags;nobuffer changed nothing (499 ms).
+# The car stream's codec is not checked yet.
+DECODE_THREADS = 2
 
 
 def wheel_to_byte(wheel: int) -> int:
-    """Wheel % (0 left, 50 straight, 100 right) -> steering byte, linear between full left and full right."""
-    return round(STEER_LEFT + (STEER_RIGHT - STEER_LEFT) * wheel / 100)
+    """Wheel % (0 left, 50 straight, 100 right) -> steering byte, linear on each side of 50."""
+    full = STEER_CENTER - STEER_LEFT if wheel < 50 else STEER_RIGHT - STEER_CENTER  # the sides are not the same
+    return round(STEER_CENTER + full * (wheel - 50) / 50)
 
 
 def speed_to_byte(speed: int, throttle_max: int = THROTTLE_MAX) -> int:
@@ -189,18 +196,29 @@ class CarFrameSource(FrameSource):
     frames that were replaced before the pilot took them go into `skipped_timestamps` (D4: one CSV row each)."""
 
     def __init__(self, url: str = RTSP_URL, timeout_s: float = FRAME_TIMEOUT_S, capture=None,
-                 pace_fps: float | bool | None = None, first_frame_timeout_s: float = FIRST_FRAME_TIMEOUT_S) -> None:
+                 pace_fps: float | bool | None = None, first_frame_timeout_s: float = FIRST_FRAME_TIMEOUT_S,
+                 decode_threads: int = DECODE_THREADS) -> None:
+        # decode_threads: another count only for the A/B test on the car (run.py race --decode-threads).
         # timeout_s: no new frame for this long = the stream is lost, latest() returns None and the race ends (sinks send STOP).
         # first_frame_timeout_s: the wait for the very first frame is longer (the stream is still starting).
         # pace_fps: only for a video file (dry run): read at this frame rate (True = the file's own), like a camera, not as fast as possible.
         self.pace_fps = pace_fps
+        self.decode_threads: int | None = None  # decoder threads in use, if OpenCV reports them (only for a stream opened here)
         if capture is None:
-            capture = cv2.VideoCapture(url)
+            try:
+                capture = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, decode_threads])
+            except (TypeError, AttributeError, cv2.error):  # an older OpenCV may raise here instead of giving a closed capture
+                capture = None
+            if capture is None or not capture.isOpened():  # another backend, or an OpenCV that refuses the parameter: OpenCV's plain open
+                capture = cv2.VideoCapture(url)
             if not capture.isOpened():
                 raise ConnectionError(f"cannot open the car video {url} (is the laptop on the car WiFi?)")
             # Lecturer's line. MEASURED 2026-12-19 on a video file: the FFMPEG backend answers False, so it does nothing;
             # the reader thread below already keeps only the newest frame.
             capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            # Read before the reader thread starts (see self.fps below). hasattr: an older OpenCV has no such property.
+            threads = capture.get(cv2.CAP_PROP_N_THREADS) if hasattr(cv2, "CAP_PROP_N_THREADS") else 0
+            self.decode_threads = int(threads) if threads >= 1 else None  # 0 or less: the backend does not report it
         self.capture = capture
         # Which OpenCV backend opened the stream (FFMPEG is expected); run.py prints it on car day.
         self.backend = capture.getBackendName() if hasattr(capture, "getBackendName") else "unknown"
@@ -238,6 +256,10 @@ class CarFrameSource(FrameSource):
                 self._newest = Frame(image=image, index=index, timestamp=time.monotonic() - self._start)
                 index += 1
                 self._cond.notify_all()
+
+    def now(self) -> float:
+        """Seconds on the clock of Frame.timestamp, to tell how long a frame has been in the computer."""
+        return time.monotonic() - self._start
 
     def latest(self) -> Frame | None:
         # Wait until the thread has a frame the pilot has not seen yet, then hand it over with the skipped list.

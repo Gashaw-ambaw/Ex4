@@ -1,6 +1,6 @@
 # PILOT / WORLD contract
 
-**Status: VALIDATED by both teammates (2026-12-02).** Code: [`src/common/contract.py`](src/common/contract.py).
+**Status: VALIDATED by both teammates (2026-12-02; `set_max_speed` added 2026-12-28).** Code: [`src/common/contract.py`](src/common/contract.py).
 Kept minimal on purpose: it grows only when both teammates agree (small separate commit, code + this page).
 
 - **PILOT** = the driver: **image in → command out** (vision, control, overlay drawing, race CSV).
@@ -16,7 +16,7 @@ Kept minimal on purpose: it grows only when both teammates agree (small separate
 | `PilotOutput` | `command`, `path` (yellow line points `(x, y)`, empty if lost), `line_found` |
 | `FrameSource` | `latest()` → newest frame not returned before, `None` at end of stream; `close()` |
 | `CommandSink` | `send(command, frame)`; `close()` — a sink that moves the car or the simulator sends `STOP` first |
-| `Pilot` | `process(frame) -> PilotOutput`; `reset()` before each run |
+| `Pilot` | `process(frame) -> PilotOutput`; `reset()` before each run; `set_max_speed(percent)`, 0–100: the pilot never asks for more speed than this (exception: the older pilot's turn boost, `--turn-gas`). `run.py` calls it before the run, and the dashboard at each Start. Every pilot in `src/pilot/` has it, but it is not in the abstract class of `contract.py` |
 
 ## Loop run by `run.py`
 

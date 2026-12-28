@@ -14,6 +14,7 @@ class SimParams:
     cam_pitch_deg: float = -0.7
     cam_fov_deg: float = 98.2
     lens_k1: float = 0.37  # barrel distortion
+    cam_ahead_cm: float = 0.0  # camera in front of the rear axle (the car: 3.5, ruler); 0 = over the axle
     img_w: int = 640
     img_h: int = 360
     # Car: ESTIMATE until measured on the real car.
