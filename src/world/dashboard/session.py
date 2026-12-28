@@ -124,19 +124,37 @@ class DashboardSession:
         self._recordings: list[BackgroundRecording] = []  # also the closed ones that still write
         self._commanded_at = clock()  # when the loop last gave the car a command
         self._was_running, self._stop_until = False, 0.0  # for the repeated STOP
+        self._urgent_failed = False  # the last urgent send raised: its message is printed once
         self._recorded = 0  # drive_number of the last drive that got a recording
         self._reset_for = 0  # drive_number the pilot was last reset for
         self._stopped_frames = 0
         self._drive_start: float | None = None  # frame timestamp of the first frame of this drive
 
-    def stop(self, reason: str) -> None:
-        """Stop now: called by the web server, does not wait for the next camera frame."""
+    def stop(self, reason: str, by_hand: bool = False) -> None:
+        """Stop now: called by the web server, does not wait for the next camera frame.
+        by_hand: a person pressed STOP, so it is repeated even if no drive was running (the earlier STOP may be lost).
+        Not for the other reasons: a lost camera calls this again and again, and would disturb a race beside us."""
         with self.control.lock:  # the loop sends under the same lock, so no older command can follow this STOP
-            if self.control.running:
+            if self.control.running or by_hand:
                 self._was_running, self._stop_until = False, self.clock() + STOP_HOLD_S
             self.control.stop(reason)
-            if self.urgent_sink is not None:
-                self.urgent_sink.send(STOP, None)
+            self._send_urgent(STOP)
+
+    def _send_urgent(self, command) -> bool:
+        """Send to the car at once. False = the network refused it. Never raises: a stop must finish its other steps."""
+        sink = self.urgent_sink
+        if sink is None:
+            return True
+        errors = getattr(sink, "send_errors", 0)  # the car's sink counts network errors, it does not raise them
+        try:
+            sink.send(command, None)
+        except Exception as error:
+            if not self._urgent_failed:  # once, not 20 times a second
+                print(f"command not sent, trying again: {error!r}")
+            self._urgent_failed = True
+            return False
+        self._urgent_failed = False
+        return getattr(sink, "send_errors", 0) == errors
 
     @property
     def quit(self) -> bool:
@@ -167,8 +185,8 @@ class DashboardSession:
                 if self._was_running:  # stopped since the last look
                     self._was_running, self._stop_until = False, now + STOP_HOLD_S
                 command = STOP if now < self._stop_until else None
-            if command is not None and self.urgent_sink is not None:
-                self.urgent_sink.send(command, None)
+            if command is not None and not self._send_urgent(command) and not control.running:
+                self._stop_until = now + STOP_HOLD_S  # count again from the last failure: STOP must go out after it
 
     def _guard_loop(self, done: threading.Event) -> None:
         while not done.wait(GUARD_S):

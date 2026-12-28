@@ -2,6 +2,7 @@
 
 import json
 import socket
+import struct
 import threading
 import time
 import urllib.error
@@ -13,6 +14,7 @@ import run
 from src.common import STOP
 from src.world import car
 from src.world.dashboard import camera
+from src.world.dashboard import server as server_module
 from src.world.dashboard.camera import CameraError
 from src.world.dashboard.drive import DriveControl
 from src.world.dashboard.server import DashboardServer, close_older
@@ -72,7 +74,12 @@ def server():
     session, sim = make()
     server = DashboardServer(session, port=0)
     session.pace_s = 0.02
-    threads = [threading.Thread(target=server.serve_forever, args=(0.05,)), threading.Thread(target=session.run)]
+
+    def serve():  # like run.py: the port is freed after the page's close button
+        server.serve_forever(0.05)
+        server.server_close()
+
+    threads = [threading.Thread(target=serve), threading.Thread(target=session.run)]
     for thread in threads:
         thread.start()
     yield server, sim
@@ -80,7 +87,6 @@ def server():
     server.shutdown()
     for thread in threads:
         thread.join(5)
-    server.server_close()
 
 
 def call(server, message=None, path="/api", headers=None):
@@ -351,3 +357,198 @@ def test_a_refusal_comes_only_after_the_whole_request_was_read(server):
         sock.sendall(body)
         sock.settimeout(2)
         assert b"403" in sock.recv(100)
+
+
+# ---- parallel requests, closing an older dashboard, failed sends, other tabs ----
+def held(server, message, method):
+    """Send `message` in a thread and hold it inside session/control `method`. Returns (thread, release event)."""
+    owner = server.session if hasattr(server.session, method) else server.session.control
+    original, inside, release = getattr(owner, method), threading.Event(), threading.Event()
+
+    def slow(*args):
+        inside.set()
+        release.wait(0.5)
+        return original(*args)
+
+    setattr(owner, method, slow)
+    thread = threading.Thread(target=server.api, args=(message,))
+    thread.start()
+    assert inside.wait(2)
+    setattr(owner, method, original)
+    return thread, release
+
+
+@pytest.fixture
+def api():
+    """A server that is only asked through api(): no network, and the car loop does not run."""
+    session, _ = make()
+    server = DashboardServer(session, port=0)
+    yield server
+    server.server_close()
+
+
+def test_a_newer_message_is_applied_after_the_older_one(api):
+    api.session.control.set_mode("manual")
+    api.api({"id": "p", "seq": 1, "action": "start"})
+    older, release = held(api, {"id": "p", "seq": 2, "keys": ["KeyW"]}, "heartbeat")
+    api.api({"id": "p", "seq": 3, "keys": []})
+    release.set()
+    older.join()
+    assert api.session.control.keys == frozenset()  # W was released last
+
+
+def test_a_start_in_progress_does_not_win_over_a_later_stop(api):
+    older, release = held(api, {"id": "p", "seq": 1, "action": "start"}, "start")
+    api.api({"id": "p", "seq": 2, "action": "stop"})
+    release.set()
+    older.join()
+    assert not api.session.control.running
+
+
+def test_close_older_waits_until_the_port_is_free():
+    """The older dashboard stops answering first, and frees the port only after its videos are saved."""
+    session, _ = make()
+    old = DashboardServer(session, port=0)
+    port = old.server_address[1]
+
+    def serve():
+        old.serve_forever(0.05)
+        time.sleep(2.5)
+        old.server_close()
+
+    thread = threading.Thread(target=serve)
+    thread.start()
+    assert close_older(port)
+    DashboardServer(session, port).server_close()  # raises if the port is still taken
+    thread.join()
+
+
+def test_close_older_says_when_the_older_one_does_not_close(api, monkeypatch):
+    monkeypatch.setattr(server_module, "CLOSE_WAIT_S", 0.5)
+    monkeypatch.setattr(api, "shutdown", lambda: None)  # it answers "quit" but keeps running
+    thread = threading.Thread(target=api.serve_forever, args=(0.05,))
+    thread.start()
+    try:
+        with pytest.raises(ConnectionError, match="older dashboard"):
+            close_older(api.server_address[1])
+    finally:
+        DashboardServer.shutdown(api)
+        thread.join()
+
+
+def test_close_older_works_when_the_quit_answer_is_lost(api, monkeypatch):
+    def quit_without_answer(message):
+        threading.Thread(target=api.shutdown).start()
+        raise ConnectionResetError
+
+    monkeypatch.setattr(api, "api", quit_without_answer)
+
+    def serve():
+        api.serve_forever(0.05)
+        api.server_close()
+
+    thread = threading.Thread(target=serve)
+    thread.start()
+    assert close_older(api.server_address[1])
+    thread.join()
+
+
+def test_close_older_leaves_a_free_port_alone(api):
+    port = api.server_address[1]
+    api.server_close()
+    assert not close_older(port)
+
+
+class BrokenUrgent(Urgent):
+    """The network refuses every packet while `broken`, by an exception or (like the car's sink) by a counter."""
+
+    def __init__(self, raises):
+        super().__init__()
+        self.raises, self.broken, self.send_errors = raises, True, 0
+
+    def send(self, command, frame):
+        if not self.broken:
+            super().send(command, frame)
+        elif self.raises:
+            raise OSError("no route")
+        else:
+            self.send_errors += 1
+
+
+@pytest.mark.parametrize("raises", [True, False])
+def test_a_stop_that_could_not_be_sent_is_sent_when_the_network_is_back(raises):
+    session, _, now = guarded()
+    session.start("p")
+    session.step()
+    session.urgent_sink = sink = BrokenUrgent(raises)
+    session.stop("stop button")
+    assert not session.control.running and session.control.reason == "stop button"
+    for i in range(200):  # the network is away for 5 s of these 10 s
+        sink.broken = i < 100
+        now[0] += 0.05
+        session.guard()
+    assert 10 <= sink.sent.count(STOP) <= 45
+
+
+def test_quit_closes_the_dashboard_even_if_the_stop_cannot_be_sent(api):
+    api.session.urgent_sink = BrokenUrgent(raises=True)
+    api.shutdown = lambda: None  # it does not serve in this test
+    api.api({"id": "p", "seq": 1, "action": "quit"})
+    assert api.session.quit
+
+
+def test_the_stop_button_is_repeated_also_when_nothing_was_running():
+    session, _, now = guarded()
+    server = DashboardServer(session, port=0)
+    server.api({"id": "p", "seq": 1, "action": "stop"})
+    server.server_close()
+    for _ in range(100):
+        now[0] += 0.05
+        session.guard()
+    assert 10 <= session.urgent_sink.sent.count(STOP) <= 45
+
+
+def test_only_the_driver_changes_the_speed_during_a_drive(api):
+    control = api.session.control
+    api.api({"id": "p", "seq": 1, "action": "speed", "speed": 25})  # stopped: any page
+    api.api({"id": "p", "seq": 2, "action": "start"})
+    api.api({"id": "q", "seq": 1, "action": "speed", "speed": 90})
+    assert control.manual_speed == 25
+    api.api({"id": "p", "seq": 3, "action": "speed", "speed": 30})
+    assert control.manual_speed == 30
+    api.api({"id": "q", "seq": 2, "action": "stop"})
+    api.api({"id": "q", "seq": 3, "action": "speed", "speed": 10})
+    assert control.manual_speed == 10
+
+
+def test_a_closed_page_prints_nothing(server, capsys):
+    server, _ = server
+    original, asked, gone = server.api, threading.Event(), threading.Event()
+
+    def answer_after_the_page_is_gone(message):
+        asked.set()
+        gone.wait(2)
+        return {"text": "x" * 10**7}
+
+    server.api = answer_after_the_page_is_gone
+    host = f"127.0.0.1:{server.server_address[1]}"
+    with socket.create_connection(server.server_address, timeout=2) as sock:
+        sock.sendall(f"POST /api HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n"
+                     f"Content-Length: 2\r\n\r\n{{}}".encode())
+        assert asked.wait(2)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # close with a reset
+    gone.set()
+    time.sleep(0.3)
+    server.api = original
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("error, printed", [
+    (ConnectionAbortedError, False), (ConnectionResetError, False), (BrokenPipeError, False),
+    (CameraError("no_video"), True), (KeyError("bug"), True)])
+def test_only_a_lost_page_is_silent(api, capsys, error, printed):
+    try:
+        raise error
+    except Exception:
+        api.handle_error(None, ("127.0.0.1", 1))
+    assert bool(capsys.readouterr().err) == printed

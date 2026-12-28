@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import os
+import socket
+import sys
 import threading
 import time
 import urllib.request
@@ -39,25 +41,41 @@ def jpeg(frame, out) -> bytes:
     return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
 
 
+def _port_free(port: int) -> bool:
+    """Asked the way DashboardServer opens it. An HTTP request cannot tell: a dashboard that is closing holds the port
+    but no longer answers."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        if DashboardServer.allow_reuse_address:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
 def close_older(port: int) -> bool:
-    """Close a dashboard that still runs on this port: it holds the camera and sends its own commands to the car."""
+    """Close a dashboard that still runs on this port: it holds the camera and sends its own commands to the car.
+    False = there was none. Raises ConnectionError when there is one and it does not close in time."""
     url = f"http://127.0.0.1:{port}/"
     try:
         with urllib.request.urlopen(url, timeout=2) as reply:
             if TITLE.encode() not in reply.read(20000):
                 return False  # some other program: leave it alone
-        body = json.dumps({"id": "new dashboard", "action": "quit"}).encode()
-        urllib.request.urlopen(urllib.request.Request(url + "api", body, {"Content-Type": "application/json"}), timeout=2).close()
     except (OSError, ValueError):
         return False
+    body = json.dumps({"id": "new dashboard", "action": "quit"}).encode()
+    try:
+        urllib.request.urlopen(urllib.request.Request(url + "api", body, {"Content-Type": "application/json"}), timeout=2).close()
+    except OSError:
+        pass  # it may have closed before it answered: the port tells
     end = time.monotonic() + CLOSE_WAIT_S
     while time.monotonic() < end:
-        time.sleep(0.3)
-        try:
-            urllib.request.urlopen(url, timeout=1).close()
-        except OSError:
+        if _port_free(port):
             return True
-    return False
+        time.sleep(0.3)
+    raise ConnectionError(f"the older dashboard on port {port} is still open (it may be saving its videos). "
+                          "Wait until it ends, or close its terminal, and try again")
 
 
 class DashboardServer(ThreadingHTTPServer):
@@ -71,33 +89,39 @@ class DashboardServer(ThreadingHTTPServer):
         self.session = session
         self.info = info or {}  # fixed facts for the page (source, pilot)
         self.sequence: dict[str, int] = {}  # newest message number per page: a late, older message must not restore a key
-        self.sequence_lock = threading.Lock()
+
+    def handle_error(self, request, client_address) -> None:
+        # The page was closed or reloaded while we answered it. Not ConnectionError: that would also hide our own errors.
+        if not isinstance(sys.exception(), (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            super().handle_error(request, client_address)
 
     def api(self, message: dict) -> dict:
         session, control = self.session, self.session.control
         page = str(message.get("id", ""))
         action = message.get("action")
-        with self.sequence_lock:
+        # Requests come in parallel threads. The number is checked and the action done under one lock, so an older
+        # message (W held, or start) can never be applied after a newer one (W released, or stop). It is the lock that
+        # every action takes anyway, so there is no second lock to wait for; nothing slow may be done under it.
+        with control.lock:
             number = int(message.get("seq", 0))
             fresh = number > self.sequence.get(page, -1)
             if fresh:
                 self.sequence[page] = number
-        now = session.clock()
-        if action == "stop":  # always obeyed, from any page, even a late one
-            session.stop("stop button")
-        elif action == "quit":
-            session.stop("dashboard closed")
-            session.close()
-            threading.Thread(target=self.shutdown, daemon=True).start()
-        elif fresh:
-            if action == "start":
-                session.start(page)
-            elif action == "mode":
-                control.set_mode(str(message.get("mode")))
-            elif action == "speed":
-                control.set_manual_speed(float(message.get("speed", 0)))
-            keys = message.get("keys")
-            control.heartbeat(page, [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else [], now)
+            if action == "stop":  # always obeyed, from any page, even a late one
+                session.stop("stop button", by_hand=True)
+            elif action == "quit":
+                session.stop("dashboard closed")
+                session.close()
+                threading.Thread(target=self.shutdown, daemon=True).start()
+            elif fresh:
+                if action == "start":
+                    session.start(page)
+                elif action == "mode":
+                    control.set_mode(str(message.get("mode")))
+                elif action == "speed" and (control.driver == page or not control.running):
+                    control.set_manual_speed(float(message.get("speed", 0)))
+                keys = message.get("keys")
+                control.heartbeat(page, [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else [], session.clock())
         return {**self.info, **session.data, "mode": control.mode, "running": control.running, "reason": control.reason,
                 "driver": control.driver == page, "manual_speed": control.manual_speed, "link": session.link, "link_error": session.link_error, "shown": session.shown,
                 "recording": session.recording_name}
