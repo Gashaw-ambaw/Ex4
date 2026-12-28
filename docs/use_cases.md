@@ -22,7 +22,7 @@ Purpose: how each user reaches their goal, step by step. What the system must do
 - **Requirements:** FR-01 to FR-08, FR-11 to FR-13, FR-17, FR-18, NFR-01 to NFR-04.
 
 ## UC-2 Start, watch and stop from the phone
-Works in the simulator with `run.py dashboard --phone`; not tried on a real phone or on the car (2026-12-28).
+Works in the simulator with `run.py dashboard --phone`; tried on a real iPhone, not with the car (2026-12-28).
 
 - **Actor:** operator
 - **Precondition:** the system is ready on the laptop and the car is stopped; the phone reaches the laptop (how: SRS Appendix B, item 2).

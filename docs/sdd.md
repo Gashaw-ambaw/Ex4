@@ -33,7 +33,7 @@ flowchart LR
 | Car-day tools | WORLD | src/world/locate_failure.py (older pilot only), src/world/track_from_above.py | exists; used by hand, not part of a race |
 | Benchmark tools | WORLD | src/world/sim/random_bench.py (default pilot), bench.py, night_bench.py, reach.py (older pilot) | exists; how we tune: [benchmark](benchmark.md) |
 | Web dashboard | WORLD | src/world/dashboard/ (`run.py dashboard`) | exists on the laptop only (127.0.0.1); auto, or manual with W A S D (for testing, never in a race) |
-| Phone web app (D5) | WORLD | `src/world/dashboard/phone.py`, `phone.html`, `phone_code.html` | done in the simulator (`run.py dashboard --phone`); not tried on a real phone or on the car |
+| Phone web app (D5) | WORLD | `src/world/dashboard/phone.py`, `phone.html`, `phone_code.html` | done in the simulator (`run.py dashboard --phone`); tried on a real iPhone; not tried with the car |
 
 Zones: PILOT = image in, command out; WORLD = where images come from and where commands go.
 
