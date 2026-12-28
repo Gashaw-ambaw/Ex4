@@ -183,7 +183,7 @@ D = [decisions](decisions.md). "Our decision" = the statement does not say, so w
 - **Q11: Deadline.** Submission is 2026-12-29, 00:00. The date of the race in class is not written here yet.
 - **Q13: "Full loop".** We count laps from a phone video taken from above ([benchmark](benchmark.md)). Open: who counts in the class race.
 - **Q16: Other tracks.** The black-on-white 100x70 cm sheet is our own training track, not the lecturer's (MEASURED). The simulator also has
-  K6, road1 and road2 (D42; sizes ESTIMATE). Open: the size of the lecturer's track, and which road widths the pilot can handle.
+  K6, road1, road2 and track1 (D42; sizes ESTIMATE). Open: the size of the lecturer's track, and which road widths the pilot can handle.
 
 ### 6.3 Open
 - **Q9: People and objects in view.** The upper half of the image shows the classroom and people walking by. Is robustness to them required, and how much?

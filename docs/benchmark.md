@@ -25,9 +25,9 @@ has been off the road for 0.75 s in a row (`stop_off_road_s`, code default, ESTI
 | Clean lap | `full_lap`, `lap_time_s` < 60, `departures` = 0 | higher | NFR-03 / TC-18 |
 | Departures | `departures` (in `RunScore`; +1 each time the car goes from road to off-road) | lower | FR-15 / TC-15 |
 | Time off the road | `offroad_s` | lower (the car comes back faster) | FR-15 / TC-15 |
-| Progress | `checkpoints_passed` of `checkpoints_total` = 15 (MEASURED: `src/world/sim/assets/route_checkpoints.csv`) | higher | FR-15 / TC-15 |
+| Progress | `checkpoints_passed` of `checkpoints_total`: 15 on K6, 12 on road1 and track1 (MEASURED: `src/world/sim/assets/route_checkpoints.csv`) | higher | FR-15 / TC-15 |
 
-A lap = all 15 checkpoints in order along the dashed line, then back into the start strip. Until 2026-12-08 there
+A lap = all checkpoints of the track in order along the dashed line, then back into the start strip. Until 2026-12-08 there
 were 16 checkpoints in a wrong order (see Run notes), so the older rows below count "of 16". The direction and this
 lap definition are not confirmed by the lecturer.
 

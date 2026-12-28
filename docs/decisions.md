@@ -116,4 +116,4 @@ Why: writing both files took about as long as one camera frame (MEASURED by B on
 
 ## D44 — `trial` is the default pilot
 `run.py` uses the pilot of `src/pilot/trial/` when `--pilot` is not given. The older `LanePilot` stays (`--pilot default` or `real`).
-Why: on our own track `trial` drove several laps without the car centre leaving the road, and the older pilot finished no lap there (MEASURED, [benchmark](benchmark.md)). Known risk: on the lecturer's videos it finds the line less often (84.0 % against 96.9 % of frames, MEASURED 2026-12-28).
+Why: on our own track `trial` drove several laps without the car centre leaving the road, while the older pilot left the road on the current sheet (car, 2026-12-23) and finished no lap on road1 and track1 in the simulator (MEASURED, [benchmark](benchmark.md)). Known risk: on the lecturer's videos it finds the line less often (84.0 % against 96.9 % of frames, MEASURED 2026-12-28).
