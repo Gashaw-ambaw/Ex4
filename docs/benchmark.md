@@ -53,7 +53,7 @@ Earlier spike: line found in 97-100% of simulator frames and 99-100% of real K6 
 - **Simulator:** seeds 1..5 (N = 5, ESTIMATE; to be measured). A seed fixes the random noise of a run (image noise only;
   the car model has no random part). The same seed gives the same run. One seed proves little: a full lap with Pure Pursuit
   depends on the noise seed (see [status](status.md), 2026-12-05).
-- **Real videos:** the K6 recordings in `local/video` (git-ignored). The exact list is agreed with A (open).
+- **Real videos:** the 10 recordings of the lecturer in `local/video` (git-ignored): D-demo2, D4-D8, K-demo1, K1-K3.
 
 ## Tuning instead of training (D3)
 The script that prints the table rows is `python -m src.world.sim.bench` (`src/world/sim/bench.py`, tests in `tests/world/test_bench.py`).
@@ -221,6 +221,46 @@ All four rows are MEASURED; a second full run gave the same result seed by seed.
 - **Car stream:** OpenCV's default 12 FFmpeg decoder threads gave 495-499 ms send-to-read on a local live stream,
   2 threads gave 106-112 ms (MEASURED). `car.py` now uses 2 (`DECODE_THREADS`). On the car the whole loop was later
   0.21-0.23 s (MEASURED 2026-12-25), against 0.64 s before (MEASURED, 9 races).
+
+### Default pilot `trial` (`src/pilot/trial/`), used from 2026-12-28
+**Simulator, random cars** (MEASURED 2026-12-28, code c2f12df): `python -m src.world.sim.random_bench --pilot <p> --track <t>
+--n 8`. Each car gets its own delay, camera, steering trim and speed (ranges ESTIMATE); speed cap 56, both directions,
+30 s per run. The same 8 cars for every row.
+
+| Pilot, track | Laps forward / reverse | Runs that left the road |
+|---|---|---|
+| `trial`, `road1` | 8/8, 8/8 | 0 and 1 |
+| `trial`, `track1` | 3/8, 8/8 | 5 and 3 |
+| `real` (older), `road1` | 3/8, 2/8 | 7 and 6 |
+
+The older `real` pilot still assumes the old full-left steering byte, so its row is not a fair tune-for-tune comparison.
+
+**Real videos** (MEASURED 2026-12-28, code 2eff8ad, detector only, no driving): share of frames with a line.
+
+| Video | Frames | Older pilot | `trial` |
+|---|---|---|---|
+| D-demo2 | 1212 | 99.9 % | 99.7 % |
+| D4 | 818 | 96.8 % | 84.1 % |
+| D5 | 1501 | 96.7 % | 90.8 % |
+| D6 | 595 | 99.8 % | 91.3 % |
+| D7 | 899 | 100 % | 99.1 % |
+| D8 | 1455 | 100 % | 98.7 % |
+| K-demo1 | 458 | 100 % | 94.3 % |
+| K1 | 893 | 89.6 % | 35.9 % |
+| K2 | 712 | 93.1 % | 55.3 % |
+| K3 | 736 | 90.6 % | 70.7 % |
+| **All** | **9279** | **96.9 %** | **84.0 %** |
+
+`trial` is weaker on these recordings, mainly K1-K3. It was tuned on our own sheets; why it loses the line there is not
+checked yet. "Line found" does not say the line is the right one.
+
+**Real car**, our own hand-drawn track, not the lecturer's (MEASURED from phone video):
+- 2026-12-25, one run each direction: 3.83 and 3.34 laps, 14-16.5 s per lap, the car centre never left the road; the car
+  body went 1.4-2.0 cm over a line in the same places every lap.
+- 2026-12-26: 4.34 laps in 58.5 s, 12.2-13.4 s per lap, the car centre never left the road.
+- Open: the video stream stopped in 2 of 4 starts on 2026-12-26 (cause unknown). In reverse the car left the road at the
+  top-left U-turn; the longer look-ahead (2026-12-27) passed it 12 of 12 times, but slower than the speeds that failed,
+  so this is not proven.
 
 ## Real-car races
 - **Car:** Telecar FPV 6401. RTSP 1280x720 at 26.3 fps (stream alone) and 25.3 fps (race loop), MEASURED. UDP control.
