@@ -21,7 +21,7 @@ from .simulator import Simulator
 from .track import Track
 
 # The ranges are ESTIMATE, around what was measured. Loop delay = picture age + command delay = 0.13 to 0.33 s.
-AGE_S = (0.0, 0.1)  # picture age when it arrives; the whole loop measured 0.21-0.23 s (loop_lag, 2026-12-25)
+AGE_S = (0.0, 0.1)  # picture age when it arrives; the whole loop measured 0.21-0.23 s (loop_lag, 2026-12-25; tool removed, see docs/world/car_day.md)
 CMD_MS = (130, 230)  # command to first motion
 CAM_HEIGHT_CM = (2.8, 3.8)  # ruler 3.3 (B), bank card 3.4 (A)
 CAM_PITCH_DEG = (-3.4, -1.0)  # the car camera measured -2.3

@@ -65,7 +65,7 @@ def test_summary_counts_laps_and_the_median_first_exit():
 
 
 def test_the_delay_ranges_are_around_the_measured_loop():
-    # MEASURED 0.21-0.23 s (loop_lag, 2026-12-25): command delay plus picture age must cover it.
+    # MEASURED 0.21-0.23 s (loop_lag, 2026-12-25; tool removed, see docs/world/car_day.md): command delay plus picture age must cover it.
     assert rb.CMD_MS[0] / 1000 + rb.AGE_S[0] < 0.21 and rb.CMD_MS[1] / 1000 + rb.AGE_S[1] > 0.23
     assert rb.CMD_MS[1] / 1000 + rb.AGE_S[1] <= 0.35
 

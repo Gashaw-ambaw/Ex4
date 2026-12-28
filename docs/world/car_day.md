@@ -4,6 +4,7 @@ The first day with the car (2026-12-09). Goal: replace the ESTIMATE numbers in t
 MEASURED ones, and try one autonomous run. Do the steps in this order. Every value we write down gets "MEASURED (car day, date)".
 
 Tools: `python run.py probe` (raw bytes in hex, e.g. 0x90, then always STOP), the lecturer's my-car-control, a ruler or the K6 mat, a phone camera.
+Removed on 2026-12-28, their measurements are done: `stream_latency`, `replay_latency`, `loop_lag`. The commands below that use them run only from the tag `backup-experiment-2026-12-28`.
 Safety: start every probe with the car lifted (wheels in the air) or on the mat with a hand ready. Ctrl+C also sends STOP: press it once and wait half a second (the STOP burst is 10 × 0.05 s, from the lecturer's code; a second Ctrl+C cuts it short, D39).
 The car may have no reliable failsafe: if the link drops it may keep driving (ESTIMATE, web research 2026-12-08). One person always stands ready to catch the car.
 "A:" = a field of A's `ControllerConfig` (`src/pilot/controller.py`).
@@ -39,11 +40,8 @@ Work on branch `fix/autonomy`: the 2 decoder threads (`car.py` `DECODE_THREADS`)
 - [ ] Row 1 (setup), then `python run.py probe --throttle 0x80`: the car must not move.
 - [ ] One person is always ready to catch the car (it may not stop when the link drops, ESTIMATE).
 
-**Delay (most important).** The car camera films the laptop screen.
-- [ ] `python -m src.world.stream_latency --name threads2`, fill `seen_ms` in `outputs/latency/threads2/shots.csv`.
-- [ ] `python -m src.world.stream_latency --report outputs/latency/threads2/shots.csv`
-- [ ] Same day and laptop, for comparison (open or print this list first: it is not on `main`): `git switch main`, the same with `--name threads12`, then `git switch fix/autonomy`.
-- Before: median 635 ms (MEASURED by B, 2026-12-19, row 9, `outputs/latency/default/shots.csv`). With 2 threads: about 250 ms (ESTIMATE).
+**Delay:** DONE. Whole loop with 2 decoder threads: 0.21-0.23 s (MEASURED with `loop_lag`, 2026-12-25; source: `src/world/sim/random_bench.py`).
+Before: median 0.64 s (MEASURED 2026-12-22, 9 races of 2026-12-19).
 
 **Races** (on the track)
 - [ ] `python run.py race --source car --pilot real --speed 30 --throttle-max 0xA0 --name d1`, then `d2`, `d3`.
@@ -52,9 +50,6 @@ Work on branch `fix/autonomy`: the 2 decoder threads (`car.py` `DECODE_THREADS`)
 - [ ] These settings are the night benchmark's (no `--turn-gas`). To compare with a 2026-12-19 race, repeat its
       `--speed` and `--turn-gas` (in the file name: `tg50` = turn gas 50, `s26` = speed 26).
 - [ ] Film each race from above; write down where the car leaves. Keep the race folders (`outputs/races/`).
-- [ ] **Whole loop delay**, from the races:
-      `python -m src.world.loop_lag outputs/races/<date>_d1/<date>_d1.csv outputs/races/<date>_d2/<date>_d2.csv outputs/races/<date>_d3/<date>_d3.csv`
-      Before: median 0.64 s (MEASURED 2026-12-22, 9 races of 2026-12-19).
 
 **Full-lock circles** (on the floor, filmed from above)
 - [ ] Clear about 50 x 50 cm (ESTIMATE); one person with a hand ready; Ctrl+C once stops. Catch a car that leaves it.
@@ -70,6 +65,6 @@ Work on branch `fix/autonomy`: the 2 decoder threads (`car.py` `DECODE_THREADS`)
 **If there is time**
 - [ ] In VLC try `rtsp://172.16.11.1/live/ch00_0` (ESTIMATE, a guess: a smaller, faster channel may exist).
 
-**After:** set the simulator's total delay and the pilot's `latency_s` from the `loop_lag` number. It already holds the
+**After:** the whole-loop number above is the one for the simulator's total delay and the pilot's `latency_s`. It already holds the
 stream delay and the command delay, so do not add A's 400 ms to it (this replaces the "about 1000 ms" sum in row 9).
-The `stream_latency` number is only the stream part. Put the circle radii into the night report's open decision 3.
+Put the circle radii into the night report's open decision 3.
