@@ -41,7 +41,7 @@ In work: the phone page does not exist yet (2026-12-28).
 - **Precondition:** the simulator assets are built.
 - **Main flow:**
   1. Developer starts a simulator run.
-  2. System renders the camera view and gives it to the same control loop as UC-1.
+  2. System renders the camera view and gives it to the same pilot and contract as UC-1.
   3. System sends each command to the simulated car and checks if it is on the road.
   4. The run ends after one full lap, or after 60 s of simulated time.
   5. System shows the score and saves a video (camera with overlay + map from above).

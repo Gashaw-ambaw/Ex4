@@ -34,11 +34,11 @@ Submission: 2026-12-29, 00:00. The first team target was 2026-12-16; the phone a
 
 | Phase | What | Planned until | State (2026-12-28) |
 |---|---|---|---|
-| P1 | Prerequisite (b): simulator and control loop | 2026-12-08 | done |
+| P1 | Prerequisites (a) overlay, (b) simulator and control loop | 2026-12-08 | done |
 | P2 | Documents | 2026-12-11 | done, updated until submission |
 | P3 | Real car | 2026-12-13 | done, first car day 2026-12-09 |
 | P4 | Smartphone web app | 2026-12-14 | in work; a laptop dashboard exists |
-| P5 | Races, recording, README results | 2026-12-16 | races done on our own track (2026-12-27); open: class demo, README results, Drive links |
+| P5 | Races, recording, README results | 2026-12-16 | races done on our own track (2026-12-27); open: class demo, README results, Drive links, races in TA sessions and class (G3, dates not written here) |
 
 ## 5 Assumptions and roles
 - Roles: Teammate A = PILOT, Teammate B = WORLD (see [SDD](sdd.md)). In the last part A builds the phone app, and B, who has the car, also tunes the pilot.
