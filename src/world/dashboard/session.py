@@ -43,7 +43,7 @@ class DriveRecording:
         self.csv = CsvCommandSink(folder, self.name)
         self.recorder = RaceRecorder(folder, self.name, fps=fps, telemetry=Telemetry(
             folder / f"{self.name}_telemetry.csv", self.view, throttle_max))
-        self.meta = RaceMeta(folder / f"{self.name}_meta.json", self.name, {**options, "mode": mode}, git)
+        self.meta = RaceMeta(folder / f"{self.name}_meta.json", self.name, {**options, "mode": mode, "max_speed": speed}, git)
 
     def write(self, frame: Frame, out: PilotOutput, pilot_ms: float, age_ms: float | None, view=None) -> None:
         if view is not None:
@@ -102,19 +102,20 @@ class BackgroundRecording:
 
 
 class DashboardSession:
-    def __init__(self, open_source, pilot, sinks: list, control: DriveControl, *, speed: int, record=None,
+    def __init__(self, open_source, pilot, sinks: list, control: DriveControl, *, record=None,
                  urgent_sink=None, pace_s: float = 0.0, reconnect: bool = False, clock=time.monotonic) -> None:
         # open_source() -> FrameSource, or raises. Called in the loop's thread, so the page is up before the camera is.
         # reconnect: a live camera is opened again and again; a file or the simulator only once.
         # record(mode, speed) -> DriveRecording, or None for no recording.
-        # urgent_sink: a sink that may get STOP from the web server's thread at once (the car; UDP is thread safe).
+        # urgent_sink: the car's sink. It may get STOP from the web server's thread at once (UDP is thread safe), and it
+        # gets nothing while no drive runs. The simulator's sink is not urgent: it needs a command for every step.
         # pace_s: the simulator gives frames as fast as asked, so the loop waits this long per frame.
         self.open_source, self.pilot, self.sinks, self.control = open_source, pilot, sinks, control
-        self.speed, self.record, self.urgent_sink, self.pace_s, self.clock = speed, record, urgent_sink, pace_s, clock
+        self.record, self.urgent_sink, self.pace_s, self.clock = record, urgent_sink, pace_s, clock
         self.reconnect = reconnect
         self.source = None
         self._quit = threading.Event()
-        self.link = "connecting"  # connecting, live, stalled (short gap), lost (opening again) or ended
+        self.link = "connecting"  # connecting, live, stalled (short gap), lost (opening again), crashed (our bug) or ended
         self.link_error = ""  # the last reason, a code from camera.py or a message
         self.shown = 0  # number of the newest frame, over all connections (Frame.index starts again)
         self._last_frame_at = 0.0
@@ -138,7 +139,13 @@ class DashboardSession:
             if self.control.running or by_hand:
                 self._was_running, self._stop_until = False, self.clock() + STOP_HOLD_S
             self.control.stop(reason)
-            self._send_urgent(STOP)
+            if self._car_needs_commands():
+                self._send_urgent(STOP)
+            self.data = {**self.data, "wheel": STOP.wheel, "speed": STOP.speed}  # no new frame may come to say it
+
+    def _car_needs_commands(self) -> bool:
+        """A drive runs, or it ended so recently that STOP is still repeated. Else the car may belong to a race beside us."""
+        return self.control.running or self._was_running or self.clock() < self._stop_until
 
     def _send_urgent(self, command) -> bool:
         """Send to the car at once. False = the network refused it. Never raises: a stop must finish its other steps."""
@@ -206,14 +213,16 @@ class DashboardSession:
         if control.drive_number != self._reset_for:  # a new start: forget the old line history
             self._reset_for = control.drive_number
             self.pilot.reset()
-            self.pilot.set_max_speed(self.speed)
             self._drive_start = frame.timestamp
+        self.pilot.set_max_speed(control.auto_speed)  # here and not in the web server: only this thread uses the pilot
         before = self.clock()
         out = self.pilot.process(frame)
         now = self.clock()
         with control.lock:
             # Start was pressed while the pilot was working: this answer and _drive_start belong to the old drive.
             new_drive = control.drive_number != self._reset_for
+            self._was_running = self._was_running or control.running  # a stop made below is still sent, and repeated
+            car_needs_commands = self._car_needs_commands()
             if new_drive:
                 command = STOP
             else:
@@ -222,7 +231,8 @@ class DashboardSession:
                     control.stop(f"{AUTO_LIMIT_S:g} s are over")
                 command = control.command(out.command, now)
             for sink in self.sinks:
-                sink.send(command, frame)
+                if sink is not self.urgent_sink or car_needs_commands:
+                    sink.send(command, frame)
             self._commanded_at = self.clock()
             running, mode, number = control.running and not new_drive, control.mode, control.drive_number
         sent = dataclasses.replace(out, command=command)
@@ -251,13 +261,10 @@ class DashboardSession:
         if recording is not None and (number != self._recorded or recording.failed
                                       or (not running and self._stopped_frames >= STOP_FRAMES)):
             self._finish()
-        if not running:
-            self._stopped_frames += 1
-            return
-        self._stopped_frames = 0
-        if self.record is not None and number != self._recorded:
+        self._stopped_frames = 0 if running else self._stopped_frames + 1
+        if running and self.record is not None and number != self._recorded:
             self._recorded = number
-            record, speed = self.record, self.speed if mode == "auto" else self.control.manual_speed
+            record, speed = self.record, self.control.auto_speed if mode == "auto" else self.control.manual_speed
             self._recording = BackgroundRecording(lambda: record(mode, speed))
             self._recordings = [r for r in self._recordings if r.thread.is_alive()] + [self._recording]
         if self._recording is not None:
@@ -306,17 +313,18 @@ class DashboardSession:
                     self._last_frame_at = self.clock()
                     self._drive()
                 except Exception as error:  # e.g. no WiFi, or a bug in the pilot: stop the car, keep the page alive
-                    self.stop("no picture from the camera" if isinstance(error, ConnectionError) else "error")
+                    no_camera = isinstance(error, ConnectionError)
+                    self.stop("no picture from the camera" if no_camera else "error")
                     code = getattr(error, "code", None) or f"{type(error).__name__}: {error}"
                     if code != self.link_error:  # once, not every second
                         print(f"camera: {code}")
-                    self.link, self.link_error = "lost", code
+                    self.link, self.link_error = "lost" if no_camera else "crashed", code
                 if self.quit:
                     break  # the car is closed first, below
                 for close in (self._finish, self._close_source):
                     self._try(close)
                 if not self.reconnect:
-                    self.link = "ended"
+                    self.link = "crashed" if self.link == "crashed" else "ended"
                     self._quit.wait()
                 self._quit.wait(RETRY_S)
         finally:

@@ -28,7 +28,7 @@ def make(tmp_path=None, record=False):
     def recording(mode, speed):
         return DriveRecording(tmp_path, mode, speed, fps, pilot, None, {}, {})
 
-    session = DashboardSession(lambda: source, pilot, sinks, DriveControl(manual_speed=20), speed=15,
+    session = DashboardSession(lambda: source, pilot, sinks, DriveControl(manual_speed=20, auto_speed=15),
                                record=recording if record else None)
     session.source, session.link = source, "live"  # the tests that call step() themselves skip run()
     return session, sim

@@ -138,6 +138,7 @@ async function send(extra = {}) {
       body: JSON.stringify({id: PAGE_ID, seq: ++seq, keys: [...keys], ...extra}), signal: AbortSignal.timeout(1000)});
     if (!reply.ok) throw new Error(reply.status);
     const state = await reply.json();
+    if (closed) return;  // an older reply: it must not bring a closed page back to life
     lastOk = performance.now();
     show(state);
   } catch (error) {
@@ -177,6 +178,7 @@ const HELP = {
   lost: ["התמונה נעלמה, המכונית קיבלה עצירה", "מתחבר מחדש לבד.", ["לבדוק שהמחשב עדיין על ה-WiFi של המכונית", "לקרב את המחשב למכונית"]],
   ended: ["הסרטון נגמר", "כדי לראות שוב, מפעילים את הדאשבורד מחדש.", []],
   offline: ["התוכנית במחשב לא עונה", "אם היא נסגרה, אולי אף אחד לא שלח למכונית עצירה והיא עדיין נוסעת.", ["קודם כול: אם המכונית נוסעת, להרים אותה מהרצפה", "לבדוק שהחלון השחור (הטרמינל) עדיין פתוח", "להפעיל שוב את הדאשבורד"]],
+  crashed: ["תקלה בתוכנית, המכונית קיבלה עצירה", "הפרטים כתובים בחלון השחור (הטרמינל).", ["אם התמונה לא חוזרת לבד, להפעיל שוב את הדאשבורד"]],
   closed: ["הדאשבורד נסגר", "אפשר לסגור את הלשונית.", []],
 };
 
@@ -225,7 +227,8 @@ function explain(s) {
   }[s.state] || ["נוסעת לבד", s.state];
 }
 
-const STOPS = {"stop button": "נעצרה בכפתור עצור", "the page stopped answering": "נעצרה כי הדף לא ענה", "60 s are over": "נעצרה אחרי 60 שניות",
+const FULL_TIME = "60 s are over";  // the last frame of a full drive comes at 59.9 s, so its clock would say 0:59
+const STOPS = {"stop button": "נעצרה בכפתור עצור", "the page stopped answering": "נעצרה כי הדף לא ענה", [FULL_TIME]: "נעצרה אחרי 60 שניות",
   "no picture from the camera": "נעצרה כי לא הייתה תמונה", "no new frame in time": "נעצרה כי לא הגיעה תמונה בזמן", "error": "נעצרה בגלל תקלה בתוכנית"};
 const minutes = seconds => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 
@@ -241,7 +244,7 @@ function events(s, decision) {
     if (s.link === "live") log("המצלמה מחוברת"); else if (before.link === "live") log("התמונה נעלמה");
   }
   if (s.running && !before.running) { $("log").replaceChildren(); log(s.mode === "manual" ? "התחלת נהיגה ידנית" : "התחלת נהיגה אוטומטית", 0); }
-  if (!s.running && before.running) log(STOPS[s.reason] || s.reason, before.drive_s);
+  if (!s.running && before.running) log(STOPS[s.reason] || s.reason, s.reason === FULL_TIME ? 60 : before.drive_s);
   // A decision goes into the list only after it lasted 0.3 s, so a flicker does not fill it.
   const now = performance.now();
   if (decision !== before.decision) before.since = now;
@@ -258,7 +261,7 @@ function show(s) {
   $("auto").disabled = $("manual").disabled = s.running;
   $("start").disabled = s.running || !live;
   $("pad").hidden = !manual;
-  if (s.drive_s != null) text("clock", minutes(s.drive_s));
+  if (s.drive_s != null) text("clock", minutes(s.drive_s)); else if (s.reason === FULL_TIME) text("clock", "1:00");
   text("why", s.running ? "" : STOPS[s.reason] || "");
   const [decision, reason] = explain(s);
   text("decision", decision); text("reason", reason);
@@ -267,9 +270,9 @@ function show(s) {
   text("line", s.line_found ? "נמצא" : "לא נמצא"); $("line").style.color = s.line_found ? "var(--ok)" : "var(--bad)";
   for (const id of ["visible", "offset"]) $(id).hidden = $(id).previousElementSibling.hidden = s.visible_cm == null;
   if (s.visible_cm != null) {
-    text("visible", Math.round(s.visible_cm) + " ס\"מ");
+    text("visible", s.line_found ? Math.round(s.visible_cm) + " ס\"מ" : "—");
     const cm = Math.round(Math.abs(s.offset_cm));
-    text("offset", cm === 0 ? "באמצע" : cm + " ס\"מ " + (s.offset_cm > 0 ? "מימין" : "משמאל"));
+    text("offset", !s.line_found ? "—" : cm === 0 ? "באמצע" : cm + " ס\"מ " + (s.offset_cm > 0 ? "מימין" : "משמאל"));
   }
   text("speedText", s.speed + "%"); text("wheelText", strength(s.wheel)); text("wheelSide", side(s.wheel));
   $("steerFill").style.left = Math.min(50, s.wheel) + "%"; $("steerFill").style.width = Math.abs(s.wheel - 50) + "%";
@@ -279,7 +282,7 @@ function show(s) {
   $("cap").disabled = s.running && !s.driver;  // the program refuses it too
   if (!sliding) $("cap").value = s.manual_speed;
   text("capText", s.manual_speed + "%");
-  text("link", live ? "מצלמה מחוברת" : s.link === "ended" ? "הסרטון נגמר" : "מצלמה לא מחוברת");
+  text("link", live ? "מצלמה מחוברת" : s.link === "ended" ? "הסרטון נגמר" : s.link === "crashed" ? "תקלה בתוכנית" : "מצלמה לא מחוברת");
   $("link").style.setProperty("--c", live ? "var(--ok)" : "var(--bad)");
   const span = frameTimes.length > 1 ? (frameTimes.at(-1) - frameTimes[0]) / 1000 : 0;
   text("fps", live && span ? Math.round((frameTimes.length - 1) / span) + " תמונות בשנייה" : "");
@@ -312,12 +315,14 @@ function light() { for (const el of document.querySelectorAll("[data-k]")) el.cl
 function release() { if (keys.size) { keys.clear(); light(); send(); } }
 // event.code is the place of the key, so Hebrew or English layout gives the same result.
 addEventListener("keydown", e => {
+  if (e.key === "Meta") { release(); return; }  // while Cmd is down a Mac sends no keyup for the other keys
   if (e.code === "Space") { e.preventDefault(); keys.clear(); light(); if (!e.repeat) send({action: "stop"}); return; }
   if (e.ctrlKey || e.metaKey || e.altKey || !DRIVE_KEYS.includes(e.code)) return;
   e.preventDefault();
   if (!keys.has(e.code)) { keys.add(e.code); light(); send(); }
 });
 addEventListener("keyup", e => {
+  if (e.key === "Meta") { release(); return; }
   if (e.code === "Space") e.preventDefault();
   if (keys.delete(e.code)) { light(); send(); }
 });

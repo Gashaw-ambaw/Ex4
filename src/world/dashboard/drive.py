@@ -19,7 +19,9 @@ MAX_STEP_S = 0.1  # a slow frame must not turn the wheel to full lock in one jum
 class DriveControl:
     """Stopped until start(). Only the page that pressed Start can steer and keep the car alive; any page can stop."""
 
-    def __init__(self, manual_speed: int = 15) -> None:
+    def __init__(self, manual_speed: int = 15, auto_speed: int = 100, auto_min: int = 0) -> None:
+        # auto_speed: the top of the autopilot's maximum speed (run.py --speed). auto_min: the lowest maximum speed that
+        # run.py accepts for this pilot, so no page can choose a setting that the command line would refuse.
         self.lock = threading.RLock()  # the web server and the car loop both use this object
         self.mode = "auto"
         self.running = False
@@ -29,6 +31,8 @@ class DriveControl:
         self.keys: frozenset[str] = frozenset()
         self.manual_speed = 0
         self.set_manual_speed(manual_speed)
+        self.auto_min, self.auto_max = auto_min, auto_speed
+        self.auto_speed = auto_speed
         self._heard = 0.0
         self._wheel = 50.0
         self._last: float | None = None
@@ -43,6 +47,10 @@ class DriveControl:
     def set_manual_speed(self, percent: float) -> None:
         with self.lock:
             self.manual_speed = int(min(100, max(0, percent)))
+
+    def set_auto_speed(self, percent: float) -> None:
+        with self.lock:
+            self.auto_speed = int(min(self.auto_max, max(self.auto_min, percent)))
 
     def start(self, driver: str, now: float) -> None:
         with self.lock:

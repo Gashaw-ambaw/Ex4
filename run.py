@@ -6,6 +6,7 @@ Usage: python run.py sim [--speed 15] [--seed 1] [--max-frames 1200] [--out outp
              [--pilot trial|default|real] [--turn-gas %] [--dead-zone 5]  (--dead-zone = the pilot's, as on the car)
        python run.py race --source car --speed 56 --throttle-max 0xA0 [--pilot trial|default|real] [--turn-gas 60] [--dead-zone 5] [--throttle-max 0x96] [--frame-timeout 1.0] [--decode-threads 1|2] [--car-ip ...] [--car-port ...] [--video file.mp4 (no car)]
        python run.py dashboard --source sim|car [the same options]  (web page: auto, or manual with W A S D; not for the race)
+       python run.py dashboard --source sim|car --phone [the same options]  (also on a phone: watch, start, stop, max speed)
        python run.py probe --throttle 0x90 [--steer 0x80] [--seconds 2] [--car-ip ...] [--car-port ...]  (car day)"""
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import math
+import signal
 import sys
 import time
 from datetime import date
@@ -152,6 +154,7 @@ def sim_tag(args: argparse.Namespace) -> str:
 
 
 DRIVES = ("race", "dashboard")  # the commands that drive a source: they share options and safety checks
+DASHBOARD_FRAME_TIMEOUT_S = 0.5  # shorter than a race: a person expects the car to obey at once
 REAL_PILOT_THROTTLE_MAX = 0xA0  # A's real-car profile was measured with this byte at 100 % (its speed table assumes it)
 
 
@@ -207,10 +210,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     board.add_argument("--car-port", type=port_arg, default=None, help="car UDP control port (default 23458)")
     board.add_argument("--video", type=video_arg, default=None, help="video file instead of the car camera (test without the car)")
     board.add_argument("--frame-timeout", type=number_arg(float, 0, 10, low_ok=False), default=None,
-                       help="car only: seconds without a new frame before STOP (default 0.5)")
+                       help="car only: seconds without a new frame before STOP (default and max 0.5)")
     board.add_argument("--port", type=port_arg, default=8000, help="web page port on this computer (default 8000)")
     board.add_argument("--no-browser", action="store_true", help="do not open the page")
     board.add_argument("--no-record", action="store_true", help="do not save the drives")
+    board.add_argument("--phone", action="store_true",
+                       help="let a phone on the same network watch, start, stop and set the max speed (asks for a code)")
     add_sim_options(board)
     board.set_defaults(decode_threads=None, max_frames=None, name=None)
     probe = sub.add_parser("probe", help="car day: send raw steering/throttle bytes for a few seconds, then STOP")
@@ -226,6 +231,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                 parser.error(f"--{name.replace('_', '-')} works only with --source sim")
     if args.command in DRIVES and args.source == "sim" and args.decode_threads is not None:
         parser.error("--decode-threads works only with --source car")
+    if args.command == "dashboard" and (args.frame_timeout or 0) > DASHBOARD_FRAME_TIMEOUT_S:
+        parser.error(f"--frame-timeout of the dashboard is at most {DASHBOARD_FRAME_TIMEOUT_S:g} (its guard stops the car then anyway)")
     if args.command in ("sim", *DRIVES):
         in_sim = args.command == "sim" or args.source == "sim"
         if in_sim and args.car != "real" and args.throttle_max is not None:
@@ -290,6 +297,16 @@ def check_trial_pilot_on_car(parser: argparse.ArgumentParser, args: argparse.Nam
         parser.error(f"--pilot trial needs --throttle-max 0x{REAL_PILOT_THROTTLE_MAX:X} on the car")
     if args.speed < SPEED_TURN:
         parser.error(f"--pilot trial needs --speed {SPEED_TURN} or more (a lower cap cuts the throttle it uses in turns)")
+
+
+def min_auto_speed(args: argparse.Namespace) -> int:
+    """The lowest --speed that the two checks above accept. The phone can not set a lower maximum speed either."""
+    from src.pilot.lane_pilot import REAL_CAR_CONTROL
+    from src.pilot.trial.trial_pilot import SPEED_TURN
+
+    if args.source == "sim":
+        return 0
+    return {"trial": SPEED_TURN, "real": math.ceil(REAL_CAR_CONTROL["min_speed"])}.get(args.pilot, 0)
 
 
 def pilot_with_options(config, turn_gas: float | None = None, dead_zone: float | None = None):
@@ -412,6 +429,23 @@ def open_drive(args: argparse.Namespace):
     return pilot, source, sinks, fps, sim
 
 
+# The other ways to end the program: the terminal window was closed (SIGHUP, macOS and Linux), `kill` (SIGTERM), Ctrl+Break
+# (SIGBREAK, Windows). NOT covered: closing the console window on Windows. As far as we know Windows ends the program as soon
+# as Python has noted that signal, before our code runs (not tested), so close the dashboard by its button or by Ctrl+C.
+END_SIGNALS = ("SIGHUP", "SIGTERM", "SIGBREAK")
+
+
+def on_end_signals(handler) -> None:
+    for name in END_SIGNALS:
+        if hasattr(signal, name):  # each system has only some of them
+            signal.signal(getattr(signal, name), handler)
+
+
+def end_like_ctrl_c() -> None:
+    """Without this, these signals end the program at once and the car keeps its last command."""
+    on_end_signals(signal.default_int_handler)  # it raises KeyboardInterrupt
+
+
 def run_dashboard(args: argparse.Namespace) -> None:
     """Serve the control page and drive from it until Ctrl+C or the page's close button."""
     import threading
@@ -420,13 +454,17 @@ def run_dashboard(args: argparse.Namespace) -> None:
     from src.world import car
     from src.world.dashboard.camera import open_camera
     from src.world.dashboard.drive import DriveControl
+    from src.world.dashboard.phone import PhoneAccess, network_addresses
     from src.world.dashboard.server import DashboardServer, close_older
     from src.world.dashboard.session import DashboardSession, DriveRecording
     from src.world.race_log import git_state
 
     git = git_state(ROOT)
+    addresses = network_addresses(args.car_ip or car.CAR_IP) if args.phone else []
+    if args.phone and not addresses:
+        raise ConnectionError("--phone: this computer has no network address. Connect it to the WiFi that the phone uses, then try again")
     if args.source == "car" and args.frame_timeout is None:
-        args.frame_timeout = 0.5  # shorter than a race: a person expects the car to obey at once
+        args.frame_timeout = DASHBOARD_FRAME_TIMEOUT_S
     if close_older(args.port):
         print("closed the older dashboard")
     live = args.source == "car" and not args.video
@@ -450,32 +488,39 @@ def run_dashboard(args: argparse.Namespace) -> None:
     def record(mode: str, speed: int):
         return DriveRecording(args.out, mode, speed, fps, pilot, throttle_max, options, git)
 
+    control = DriveControl(manual_speed=min(args.speed, 30), auto_speed=args.speed, auto_min=min_auto_speed(args))
     session = DashboardSession(
-        open_source, pilot, sinks, DriveControl(manual_speed=min(args.speed, 30)), speed=args.speed, reconnect=live,
+        open_source, pilot, sinks, control, reconnect=live,
         record=None if args.no_record else record,
         urgent_sink=sinks[0] if isinstance(sinks[0], car.CarCommandSink) else None,
         pace_s=1 / fps if args.source == "sim" else 0.0)
+    phone = PhoneAccess() if args.phone else None
     try:
-        server = DashboardServer(session, args.port, info={"source": args.source, "pilot": args.pilot,
-                                                           "auto_speed": args.speed})
+        server = DashboardServer(session, args.port, info={"source": args.source, "pilot": args.pilot}, phone=phone)
     except OSError as error:
         for sink in sinks:
             sink.close()
         raise ConnectionError(f"cannot open port {args.port} (another program uses it; try --port 8001): {error}") from error
     loop = threading.Thread(target=session.run, name="dashboard-loop")
-    loop.start()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"dashboard: {url}  (close it with the button on the page or Ctrl+C)")
-    if not args.no_browser:
-        webbrowser.open(url)
     try:
+        end_like_ctrl_c()
+        loop.start()
+        print(f"dashboard: {url}  (close it with the button on the page or Ctrl+C)")
+        if phone is not None:
+            print("phone, on the same WiFi: " + "  or  ".join(f"http://{a}:{args.port}/" for a in addresses))
+            print(f"phone code (new for every run): {phone.code}", flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
         print("dashboard stopped by Ctrl+C")
     finally:
+        on_end_signals(signal.SIG_IGN)  # a closing terminal may signal twice: the second one must not cut the STOP
         session.stop("dashboard closed")
         session.close()
-        loop.join()
+        if loop.ident is not None:  # None = Ctrl+C came before the loop started
+            loop.join()
         server.server_close()
 
 

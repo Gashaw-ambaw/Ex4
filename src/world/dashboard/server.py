@@ -16,19 +16,25 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .phone import BLOCK_S, COOKIE, PhoneAccess, TooManyAttempts
+
 PAGE = Path(__file__).with_name("page.html")
+PHONE_PAGE, CODE_PAGE = PAGE.with_name("phone.html"), PAGE.with_name("phone_code.html")
+PHONE_ACTIONS = (None, "start", "stop", "max_speed")  # None = only looking. A phone never steers (D5)
 TITLE = "דאשבורד המכונית"  # the page title; also how an older dashboard is recognised
 VIDEO_WIDTH = 960  # px
+PHONE_WIDTH = 640  # px (ESTIMATE: enough for a phone; the pictures share the WiFi with the car's camera)
+REQUEST_TIMEOUT_S = 10.0  # ESTIMATE: a device that connects and sends nothing must not keep a thread for ever
 FRAME_WAIT_S = 0.5  # a picture request waits this long for a new frame, then answers "nothing new"
 CLOSE_WAIT_S = 8.0  # an older dashboard sends STOP and closes its videos first
 MAX_BODY = 4096  # bytes
 YELLOW, RED = (0, 255, 255), (40, 40, 255)  # BGR, the colours of the pilot's overlay
 
 
-def jpeg(frame, out) -> bytes:
+def jpeg(frame, out, width: int = VIDEO_WIDTH) -> bytes:
     """The camera image with the middle line (yellow) and the road edges (red). The numbers are on the page itself."""
     h, w = frame.image.shape[:2]
-    scale = min(1.0, VIDEO_WIDTH / w)
+    scale = min(1.0, width / w)
     size = (round(w * scale), round(h * scale))
     image = cv2.resize(frame.image, size, interpolation=cv2.INTER_AREA) if scale < 1 else frame.image.copy()
     lines = [(edge, RED, 3) for edge in getattr(out, "edges", ())]
@@ -43,14 +49,16 @@ def jpeg(frame, out) -> bytes:
 
 def _port_free(port: int) -> bool:
     """Asked the way DashboardServer opens it. An HTTP request cannot tell: a dashboard that is closing holds the port
-    but no longer answers."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        if DashboardServer.allow_reuse_address:
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            probe.bind(("127.0.0.1", port))
-        except OSError:
-            return False
+    but no longer answers. Both addresses are tried: the system may allow one program on 127.0.0.1 and another one on
+    all addresses, with the same port, and then the browser reaches only one of them."""
+    for host in ("127.0.0.1", "0.0.0.0"):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            if DashboardServer.allow_reuse_address:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind((host, port))
+            except OSError:
+                return False
     return True
 
 
@@ -83,10 +91,13 @@ class DashboardServer(ThreadingHTTPServer):
     # On Windows "reuse" lets two programs open the same port, and the browser may reach the old one.
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, session, port: int = 8000, info: dict | None = None) -> None:
-        # 127.0.0.1 only: nobody else on the car's WiFi can drive the car.
-        super().__init__(("127.0.0.1", port), Handler)
-        self.session = session
+    def __init__(self, session, port: int = 8000, info: dict | None = None, phone: PhoneAccess | None = None) -> None:
+        # 127.0.0.1 only: nobody else on the car's WiFi can drive the car. With `phone`, other devices reach the server
+        # too, and the Handler asks each of them for the code.
+        if port and not _port_free(port):
+            raise OSError("the port is busy")
+        super().__init__(("127.0.0.1" if phone is None else "0.0.0.0", port), Handler)
+        self.session, self.phone = session, phone
         self.info = info or {}  # fixed facts for the page (source, pilot)
         self.sequence: dict[str, int] = {}  # newest message number per page: a late, older message must not restore a key
 
@@ -95,10 +106,15 @@ class DashboardServer(ThreadingHTTPServer):
         if not isinstance(sys.exception(), (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
             super().handle_error(request, client_address)
 
-    def api(self, message: dict) -> dict:
+    def api(self, message: dict, from_phone: bool = False) -> dict:
         session, control = self.session, self.session.control
         page = str(message.get("id", ""))
         action = message.get("action")
+        if from_phone:
+            # The rule is here and not only in the phone's page: anyone can send his own request.
+            if action not in PHONE_ACTIONS or (message.get("keys") and action != "stop"):
+                raise PermissionError("a phone can only watch, start, stop and set the maximum speed")
+            page = "phone " + page  # never the name of a page on this computer, which may steer
         # Requests come in parallel threads. The number is checked and the action done under one lock, so an older
         # message (W held, or start) can never be applied after a newer one (W released, or stop). It is the lock that
         # every action takes anyway, so there is no second lock to wait for; nothing slow may be done under it.
@@ -115,45 +131,68 @@ class DashboardServer(ThreadingHTTPServer):
                 threading.Thread(target=self.shutdown, daemon=True).start()
             elif fresh:
                 if action == "start":
+                    if from_phone:
+                        control.set_mode("auto")  # refused during a drive, like the start itself
                     session.start(page)
+                elif action == "max_speed" and (control.driver == page or not control.running):
+                    control.set_auto_speed(float(message.get("speed", 0)))
                 elif action == "mode":
                     control.set_mode(str(message.get("mode")))
                 elif action == "speed" and (control.driver == page or not control.running):
                     control.set_manual_speed(float(message.get("speed", 0)))
                 keys = message.get("keys")
                 control.heartbeat(page, [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else [], session.clock())
-        return {**self.info, **session.data, "mode": control.mode, "running": control.running, "reason": control.reason,
+        return {**self.info, **session.data, "auto_speed": control.auto_speed, "auto_min": control.auto_min,
+                "auto_max": control.auto_max, "mode": control.mode, "running": control.running, "reason": control.reason,
                 "driver": control.driver == page, "manual_speed": control.manual_speed, "link": session.link, "link_error": session.link_error, "shown": session.shown,
                 "recording": session.recording_name}
 
 
 class Handler(BaseHTTPRequestHandler):
     server: DashboardServer
+    timeout = REQUEST_TIMEOUT_S
 
     def log_message(self, *args) -> None:  # 10 requests a second would fill the terminal
         pass
 
-    def _local(self) -> bool:
-        # A web site in the same browser must not reach the car through a name that points to 127.0.0.1.
+    def _from_phone(self) -> bool:
+        """The request comes from another device. The address of the connection, never a header: a header can lie."""
+        return not self.client_address[0].startswith("127.")
+
+    def _own_name(self) -> bool:
+        # A web site in the same browser must not reach the car through a name that points to this computer. So the page
+        # must be opened by the very address where this connection arrived, which is always one of our own.
         port = self.server.server_address[1]
-        if self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}"):
+        address = self.connection.getsockname()[0]
+        names = ("127.0.0.1", "localhost") if address.startswith("127.") else (address,)
+        if self.headers.get("Host") in [f"{name}:{port}" for name in names]:
             return True
         self.send_error(403)
         return False
 
-    def _send(self, body: bytes, kind: str) -> None:
+    def _allowed(self) -> bool:
+        """This computer, or a phone that typed the code."""
+        phone = self.server.phone
+        return not self._from_phone() or (phone is not None and phone.allows(self.headers.get("Cookie", "")))
+
+    def _send(self, body: bytes, kind: str, headers: dict | None = None) -> None:
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        if not self._local():
+        if not self._own_name():
             return
         if self.path == "/":
-            self._send(PAGE.read_bytes(), "text/html; charset=utf-8")
+            page = CODE_PAGE if not self._allowed() else PHONE_PAGE if self._from_phone() else PAGE
+            self._send(page.read_bytes(), "text/html; charset=utf-8")
+        elif not self._allowed():
+            self.send_error(401)
         elif self.path.startswith("/frame"):
             self._frame()
         else:
@@ -176,14 +215,20 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         number = session.shown
-        body = jpeg(*session.latest)
-        self.send_response(200)
-        self.send_header("Content-Type", "image/jpeg")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Frame", str(number))
-        self.end_headers()
-        self.wfile.write(body)
+        body = jpeg(*session.latest, width=PHONE_WIDTH if self._from_phone() else VIDEO_WIDTH)
+        self._send(body, "image/jpeg", {"X-Frame": str(number)})
+
+    def _login(self, message: dict) -> None:
+        try:
+            token = self.server.phone.login(str(message.get("code", "")), self.client_address[0])
+        except TooManyAttempts:
+            self.send_error(429, f"too many wrong codes, wait {BLOCK_S:g} s")
+            return
+        if token is None:
+            self.send_error(401)
+            return
+        # HttpOnly: no script can read it. Strict: the browser does not send it with a request made by another site.
+        self._send(b"{}", "application/json", {"Set-Cookie": f"{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/"})
 
     def do_POST(self) -> None:
         # The body is read before any refusal: Windows resets a connection that closes with unread data,
@@ -193,10 +238,14 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             length = 0
         body = self.rfile.read(length) if 0 < length <= MAX_BODY else b""
-        if not self._local():
+        if not self._own_name():
+            return
+        login = self.path == "/login" and self._from_phone() and self.server.phone is not None
+        if not login and not self._allowed():
+            self.send_error(401)
             return
         # JSON only: a form on another web site cannot send this type without the browser asking us first.
-        if self.path != "/api" or self.headers.get("Content-Type") != "application/json":
+        if not (login or self.path == "/api") or self.headers.get("Content-Type") != "application/json":
             self.send_error(400)
             return
         try:
@@ -205,8 +254,15 @@ class Handler(BaseHTTPRequestHandler):
             message = json.loads(body)
             if not isinstance(message, dict):
                 raise ValueError("not an object")
-            reply = self.server.api(message)
-        except (ValueError, TypeError):
+            if login:
+                self._login(message)
+                return
+            # The phone flag is given only for a phone, so a call from this computer is the same as without --phone.
+            reply = self.server.api(message, from_phone=True) if self._from_phone() else self.server.api(message)
+        except PermissionError as error:
+            self.send_error(403, str(error))
+            return
+        except (ValueError, TypeError, OverflowError, RecursionError):  # not JSON, or JSON made to break the reader
             self.send_error(400)
             return
         self._send(json.dumps(reply).encode(), "application/json")

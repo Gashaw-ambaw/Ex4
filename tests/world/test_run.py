@@ -804,3 +804,88 @@ def test_sim_accepts_the_trial_pilot_with_the_stock_car():
 def test_options_a_trial_pilot_would_ignore_are_refused(args):
     with pytest.raises(SystemExit):
         run.parse_args(args)
+
+
+# ---- run.py dashboard ----
+def test_ctrl_c_while_the_browser_opens_ends_every_dashboard_thread(monkeypatch):
+    import threading
+    import webbrowser
+
+    def interrupted(url):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(webbrowser, "open", interrupted)
+    monkeypatch.setattr(run, "on_end_signals", lambda handler: None)  # do not change pytest's own signals
+    try:
+        run.main(["dashboard", "--source", "sim", "--no-record", "--port", str(free_tcp_port())])
+    except KeyboardInterrupt:
+        pass
+    assert not [t.name for t in threading.enumerate() if t.name in ("dashboard-loop", "dashboard-guard")]
+
+
+def free_tcp_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+@pytest.mark.parametrize("name", ["SIGHUP", "SIGTERM"])
+def test_a_closed_terminal_stops_the_driving_car(name, tmp_path):
+    import json
+    import signal
+    import subprocess
+    import sys
+    import time
+    import urllib.request
+
+    if sys.platform == "win32":
+        pytest.skip("Windows has no such signal")
+    video = tmp_path / "camera.mp4"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 25, (320, 180))
+    for _ in range(500):
+        writer.write(np.full((180, 320, 3), 90, np.uint8))
+    writer.release()
+    port = free_tcp_port()
+
+    def api(**message):
+        request = urllib.request.Request(f"http://127.0.0.1:{port}/api", json.dumps(message).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=2) as reply:
+            return json.loads(reply.read())
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as car_socket:
+        car_socket.bind(("127.0.0.1", 0))
+        car_socket.settimeout(0.5)
+        process = subprocess.Popen([sys.executable, "run.py", "dashboard", "--source", "car", "--video", str(video), "--pilot", "default",
+                                    "--car-port", str(car_socket.getsockname()[1]), "--no-browser", "--no-record", "--port", str(port)],
+                                   cwd=run.ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(150):
+                try:
+                    if api(id="p", seq=0)["link"] == "live":
+                        break
+                except OSError:
+                    pass
+                time.sleep(0.1)
+            api(id="p", seq=1, action="mode", mode="manual")
+            api(id="p", seq=2, action="start")
+            for seq in range(3, 8):
+                api(id="p", seq=seq, keys=["KeyW"])
+                time.sleep(0.05)
+            process.send_signal(getattr(signal, name))
+            process.send_signal(getattr(signal, name))  # a closing terminal may send it twice
+            assert process.wait(15) == 0
+        finally:
+            process.kill()
+        throttle = []
+        try:
+            while True:
+                throttle.append(car_socket.recv(99)[10])
+        except TimeoutError:
+            pass
+    assert max(throttle) > 0x80 and throttle[-3:] == [0x80] * 3  # it drove, and the last packets are STOP
+
+
+def test_the_dashboard_refuses_a_frame_timeout_that_its_guard_would_cut():
+    assert run.parse_args(["dashboard", "--source", "sim", "--frame-timeout", "0.5"]).frame_timeout == 0.5
+    with pytest.raises(SystemExit):
+        run.parse_args(["dashboard", "--source", "sim", "--frame-timeout", "0.6"])
