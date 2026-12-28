@@ -90,7 +90,7 @@ Note on the statement itself (page 1 images checked by the conductor on a render
 | R39 | [NONFUNC] (team) | SHARED | Everything runs on macOS and Windows: Python only, `pathlib` paths, deps in `requirements.txt`, README commands for both OSes. | Team agreement |
 | R40 | [PROCESS] (team) | SHARED | Work is split into PILOT and WORLD zones; each member edits only their zone; shared files change only by agreement. | Team agreement |
 | R41 | [DESIGN] (team) | SHARED | A shared contract in `src/common/` (lane estimate, wheel/speed command, frame source and command sink interfaces) is written first and then frozen; each zone uses stand-ins until the other is ready. | Team agreement |
-| R42 | [PROCESS] (team) | SHARED | Videos, secrets and personal data are never committed; selected videos are referenced by Drive links in the README. The CSV and JSON files of the races are committed (D22). | Team agreement |
+| R42 | [PROCESS] (team) | SHARED | Race videos, secrets and personal data are never committed; selected videos are referenced by Drive links in the README. Exception: the two small demo videos in `videos/`, asked for by the lecturer. The CSV and JSON files of the races are committed (D22). | Team agreement |
 | R43 | [PROCESS] (team) | SHARED | Submission: 2026-12-29, 00:00 (the date is not in the statement). The earlier team target, 2026-12-16, was not met. | Team planning |
 | R44 | [NONFUNC] (team) | PILOT | Overlay and recording tools run offline on the lecturer's FPV videos: D4-D8 (white track, 848x478) and K1-K3 (dark mat, 1920x1080), about 25 fps, variable frame timing, 24-60 s. | Local data facts |
 
@@ -146,7 +146,7 @@ History: this was the plan at the start. What is done and what is open is in the
 - **Real-world image content**: the upper half of the FPV image shows the classroom (tables, boxes, people's legs); people or objects may enter the view during a demo (see Q9).
 - **Network**: the laptop joins the car's WiFi and may lose Internet; nothing in the live loop may need Internet (see Q8).
 - **Variable frame timing** in the videos (4 ms to 175 ms gaps on 4.mp4): fixed-fps assumptions will drift.
-- **Never commit videos** (large files, R42); share recordings via a Drive link.
+- **Do not commit race videos** (large files, R42); share recordings via a Drive link.
 - **Empty Q&A items 2 and 12**: the Q&A may be updated later; re-check the statement.
 
 ## 5. External resources
@@ -187,6 +187,6 @@ D = [decisions](decisions.md). "Our decision" = the statement does not say, so w
 
 ### 6.3 Open
 - **Q9: People and objects in view.** The upper half of the image shows the classroom and people walking by. Is robustness to them required, and how much?
-- **Q10: Submission.** How and where to submit (repository link? Moodle?), in which format, and where to put large videos (our plan: Drive links in the README).
+- **Q10: Submission.** In git, with two videos: the car's view and the car from above (lecturer, 2026-12-28). They are in `videos/`; the other videos are on Drive. Open: if a link must also be sent somewhere.
 - **Q14: Overlay on real-time input.** For prerequisite (a), is a recorded file at its playback speed enough, or is a live feed expected? (In a race our overlay is drawn live.)
 - **Q15: Empty Q&A items 2 and 12.** Are more answers expected later?

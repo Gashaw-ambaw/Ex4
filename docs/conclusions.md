@@ -64,7 +64,7 @@ Close enough to help, not enough to replace the car. We have no single number fo
   it is 35.9 %. We do not know why yet. This is the main risk on another track.
 - The video stream stopped in 2 of 4 starts on 2026-12-26. The cause is unknown.
 - The phone page was tried on a real phone with the simulator only, not with the car.
-- The recording of the in-class demo is not in this repository.
+- The recorded demo (`videos/`, 2026-12-28, four laps in 50.7 s) was filmed at home on our own track, not in class.
 
 ## What we would do next
 1. Run the final code on the lecturer's track and film it from above.

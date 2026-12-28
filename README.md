@@ -1,6 +1,13 @@
 # Ex4: The Amazing Race
 Autonomous lane following for a mini RC car, driven only by its FPV video.
 
+**Demo, one race of 60 seconds on our own track (2026-12-28), the same race in both videos:**
+- [What the car sees](videos/demo_car_pov.mp4): the camera with the yellow line, wheel % and speed %
+- [The car from above](videos/demo_from_above.mp4)
+
+Four full laps in 50.7 s, the fifth was not finished when the 60 s ended (counted from the video from above). The videos are
+cut to the track only.
+
 ## Problem
 A laptop reads the live FPV video of an RC car and decides the wheel and speed commands in real time,
 with no human in the loop. The car must drive loops on a marked track without leaving its lane.
@@ -128,6 +135,7 @@ stop the car with the red button.
 | `docs/` | requirements, design, tests, decisions |
 
 ## Data (Drive links)
+- Demo videos: in this repository, `videos/`. All the other videos are on Drive.
 - FPV videos: the lecturer's Drive folder, linked in the assignment.
 - Our videos: [Drive folder](https://drive.google.com/drive/folders/1GXZWks3lW-YWVXmmT6kikE9V8LrJ47Gj)
 
@@ -137,7 +145,7 @@ stop the car with the red button.
 | `2026-12-09_essai5` | real car, older pilot, our first 60 s with no exit, about 2 laps |
 | `2026-12-14_lect1_voiture2_essai2` | real car, older pilot, on the lecturer's track: about 80 % of a lap, then off the road |
 
-The videos of the three final races (`look12_...`) will be added to the same folder.
+The camera videos of the three final races are `look12_..._track_only`, cut to the track because people were in the picture.
 
 The race CSV files are in `outputs/races/`: one folder per race since 2026-12-24, single files before that.
 
@@ -166,6 +174,6 @@ our car.
 **Not done:**
 - The final code has not been run on the lecturer's track.
 - The phone page was tried on a real phone with the simulator only, not with the car.
-- The recording of the in-class demo is not in this repository.
+- The demo videos were filmed at home, not in class.
 
 All the runs, also the bad ones: [Benchmark](docs/benchmark.md). What we learned: [Conclusions](docs/conclusions.md).

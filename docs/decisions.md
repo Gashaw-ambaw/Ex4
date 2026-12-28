@@ -43,7 +43,7 @@ Why: gives "real time" a number we can test.
 
 ## D22 — Race outputs
 Per race: a CSV in `outputs/races/<date>_<name>.csv` (committed to git) and the original and overlay videos
-(shared by Drive link, never in git). PILOT writes the CSV, WORLD records the videos.
+(shared by Drive link, not in git; the only exception is the two small demo videos in `videos/`, asked for by the lecturer, 2026-12-28). PILOT writes the CSV, WORLD records the videos.
 Why: the assignment asks for all three; videos are too large for git.
 Update 2026-12-24: each race has its own folder `outputs/races/<date>_<name>/` (a repeated name gets `_2`), with
 two more files: `_telemetry.csv` (one row per processed frame: pilot state, commands, loop times) and `_meta.json`
