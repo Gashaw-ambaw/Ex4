@@ -16,19 +16,21 @@ a simulator, race recording (original video, overlay video, CSV), a simple smart
 **Out:** reverse, any human control during a race, extra sensors, other car models.
 
 ## Setup
-You need Python 3 (tested with 3.13 on Windows) and git. Run everything from the repository folder.
+You need Python 3 (tested with 3.13 on Windows and 3.15 on macOS) and git. Run everything from the repository folder.
 
 | Step | macOS | Windows |
 |---|---|---|
-| Get the code | `git clone https://github.com/Gashaw-ambaw/Ex4.git` then `cd Ex4` | same |
+| Get the code | `git clone --depth 1 https://github.com/Gashaw-ambaw/Ex4.git` then `cd Ex4` | same |
 | Create the environment | `python3 -m venv .venv` | `py -m venv .venv` |
 | Activate it | `source .venv/bin/activate` | PowerShell: `.venv\Scripts\Activate.ps1`<br>Git Bash: `source .venv/Scripts/activate` |
 | Install | `pip install -r requirements.txt` | same |
 | Check | `pytest` | same |
 
+Keep `--depth 1`: without it, git also downloads about 1.5 GB of old history.
+
 After activating, the command line starts with `(.venv)`. If PowerShell says that running scripts is disabled, run
-`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and activate again. The check ends with `... passed` and no
-`failed`.
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and activate again. The check takes a few
+minutes and ends with `... passed` and no `failed`.
 
 ## Usage
 
@@ -36,29 +38,31 @@ After activating, the command line starts with `(.venv)`. If PowerShell says tha
 ```
 python run.py sim --speed 30
 ```
-It drives the K6 track and writes `outputs/sim/demo_s30_seed1.mp4`: the camera view with the yellow line, wheel % and
-speed %, next to a map from above. It takes a few minutes (127 s on one laptop, MEASURED 2026-12-13) and prints
-nothing until the end; then it prints the video path and the score (`lap=True departures=0 ...` = a clean lap).
-Open the video by double-clicking it.
+It drives one lap of the K6 track and writes `outputs/sim/demo_trial_s30_seed1.mp4`: the camera view with the yellow line,
+wheel % and speed %, next to a map from above. It takes about a minute and prints nothing until the end. Then it prints the
+video path and the score: `lap=True lap_time_s=28.9 departures=0 ...` is a clean lap. Open the video by double-clicking it.
 
-The same with a model of our real car on our track (measured from overhead videos, D37):
+The same with a model of our real car, on our own track:
 ```
-python run.py sim --track track1 --car real --pilot real --speed 30
+python run.py sim --track track1 --car real --speed 56 --throttle-max 0xA0 --delay-ms 200
 ```
-The changed options appear in the file name (`demo_track1_realcar_realpilot_s30_seed1.mp4`).
-This lap is not clean yet: `lap=False departures=2` (MEASURED 2026-12-13, seed 1).
+This is a clean lap too: `lap=True lap_time_s=13.8 departures=0`. Keep `--delay-ms 200`: it is close to the delay we measured
+on the car. Without it the simulator uses an older value, 400 ms, and the car leaves the road.
 
 | Option | Meaning |
 |---|---|
 | `--speed` | maximum speed in % (default 15) |
 | `--track` | `k6` (default), `road1`, `road2`, `track1` |
 | `--car` | `stock` (default) or `real` (the measured car) |
-| `--pilot` | `default` or `real` (the pilot's real-car settings) |
+| `--pilot` | `trial` (the default, our final pilot), or the older pilot: `default`, or `real` (its real-car settings) |
 | `--throttle-max` | throttle byte at speed 100 %, hex (with `--car real`, default `0x96`) |
 | `--delay-ms`, `--turn-loss` | change the simulated car's delay and speed loss in turns |
-| `--dead-zone`, `--turn-gas` | change the pilot's steering dead-zone compensation and its throttle boost in turns |
+| `--dead-zone`, `--turn-gas` | older pilot only (`trial` refuses them): steering dead-zone compensation, throttle boost in turns |
 
-`python -m src.world.sim.bench` scores the pilot over 5 seeds (see [Benchmark](docs/benchmark.md)); it takes much longer.
+The changed options appear in the video's file name.
+
+To score the final pilot with 8 random cars in both directions (this takes much longer):
+`python -m src.world.sim.random_bench --pilot trial --track road1 --n 8`. See [Benchmark](docs/benchmark.md).
 
 ### Overlay on a recorded FPV video
 Download the FPV videos (link under [Data](#data-drive-links)) into a new folder `data/videos/`, then:
@@ -66,6 +70,7 @@ Download the FPV videos (link under [Data](#data-drive-links)) into a new folder
 python -m src.pilot.overlay_video
 ```
 The overlay videos and a per-frame CSV are written to `outputs/overlay/`.
+This tool uses the older pilot. For one video, add its path at the end of the command.
 
 ### The real car
 Try first without the car. This runs a race in the simulator and writes the two videos and the CSV to `outputs/dry/`:
@@ -74,52 +79,84 @@ python run.py race --source sim --speed 30 --out outputs/dry
 ```
 
 1. Connect the laptop to the car's WiFi. Keep one person ready to catch the car: if the link drops it may keep driving.
-2. Race: `python run.py race --source car --speed 20`
-3. Stop by hand with Ctrl+C, **once**.
+2. Race: `python run.py race --source car --speed 56 --throttle-max 0xA0`
+3. Stop with Ctrl+C, **once**, when the minute is over. If nobody does, the car stops by itself after 120 seconds.
 
-A's real-car settings: `python run.py race --source car --pilot real --speed 30 --throttle-max 0xA0` (optional: `--turn-gas 65`,
-more throttle at full lock). `run.py` refuses `--pilot real` on the car without `--throttle-max 0xA0`, with `--speed` under 26,
-or with `--dead-zone` (they break the profile).
-
-After a run that left the road, find where and why from its original video and CSV (nothing is sent to the car):
-`python -m src.world.locate_failure outputs/races/<date>_<name>/<date>_<name>_original.mp4 --csv outputs/races/<date>_<name>/<date>_<name>.csv --speed 30 --turn-gas 65`.
-Use the same `--speed` and `--turn-gas` as the run. It prints the segments (line lost, full lock), a verdict and 3 pictures.
+These are the settings of our final races. `run.py` refuses a lower `--speed` or another `--throttle-max` with this pilot.
 
 Each race gets its own folder `outputs/races/<date>_<name>/`: the original video, the overlay video, a CSV
 (`time, frame, wheel, speed`), a telemetry CSV and a meta JSON (the settings of the run).
 Before the first run read [car day](docs/world/car_day.md). `python run.py race --help` lists all the options.
 
+### Dashboard and phone
+**On the computer:**
+```
+python run.py dashboard --source sim
+```
+A web page opens (its text is in Hebrew). It shows what the car sees and decides. The car drives by itself, or you drive with
+the W A S D keys. Driving by hand is for testing only, never for a race. The space bar stops the car.
+Each drive is saved in `outputs/races/`; add `--no-record` to save nothing.
+
+**On a phone:**
+1. Run `python run.py dashboard --source sim --phone`.
+2. Connect the phone to the same WiFi as the computer.
+3. On the phone, open the address printed in the terminal and type the code printed there.
+
+If the computer asks whether Python may use the network, allow it. If the port is busy, add `--port 8001`.
+
+The phone shows the camera with the yellow line, wheel % and speed %. It has Start, Stop and a maximum speed. It never steers.
+If the phone that pressed Start locks or loses the WiFi, the car is stopped.
+With the final pilot the maximum speed on the car stays at 56 %, the lowest value this pilot can drive with; in the simulator it
+can be changed.
+
+For the car, use `--source car --speed 56 --throttle-max 0xA0` instead of `--source sim`. Before you close the terminal, always
+stop the car with the red button.
+**The phone version was tried in the simulator only, not yet on the car or on a real phone.**
+
+### Find why the older pilot left the road
+`src.world.locate_failure` replays a recorded race and shows where the line was lost. It knows only the older pilot
+(`--pilot default` or `real`), so do not use it on races of `trial`: `python -m src.world.locate_failure --help`.
+
 ### Project layout
 | Folder | Contents |
 |---|---|
 | `src/pilot/` | camera image in, wheel and speed out |
-| `src/world/` | simulator (`sim/`), real-car link, race recording |
+| `src/world/` | simulator (`sim/`), real-car link, race recording, dashboard (`dashboard/`) |
 | `src/common/` | the contract between the two |
 | `tests/` | pytest tests |
 | `docs/` | requirements, design, tests, decisions |
 
 ## Data (Drive links)
-- FPV videos: TODO (link)
-- Race videos: TODO (link). The race CSV files are in `outputs/races/` (one folder per race).
+- FPV videos: **TODO: add the Drive link**
+- Race videos (original and overlay): **TODO: add the Drive link**
+
+The race CSV files are in `outputs/races/`: one folder per race since 2026-12-24, single files before that.
 
 ## Docs
+- Results in one page: [Conclusions](docs/conclusions.md)
 - What and why: [Requirements](docs/requirements.md) · [SRS](docs/srs.md) · [Use cases](docs/use_cases.md) · [SoW](docs/sow.md) · [Decisions](docs/decisions.md)
 - How: [SDD](docs/sdd.md) · [Contract](contract.md) · [Simulation review](docs/world/simulation_review.md)
 - Checks: [Test plan](docs/test_plan.md) · [Benchmark](docs/benchmark.md)
 - How we use AI: [AI_USAGE](AI_USAGE.md)
 
 ## Results
+**Real car**, final driving code, 2026-12-27, 60 seconds per race, on **our own hand-drawn track** (70 x 100 cm):
 
-**Simulator** (MEASURED 2026-12-13, K6 track, stock car, default pilot, seed 1 only):
+| Race | Laps in 60 s | Car centre left the road |
+|---|---|---|
+| `look12_back2` | **4.55** | no |
+| `look12_fwd4` | **4.01** | no |
+| `look12_fwd3` | **3.69** | no |
 
-| Max speed | Lap time | Departures | Checkpoints |
-|---|---|---|---|
-| 15 % | 57.25 s | 0 | 15 / 15 |
-| 30 % | 39.45 s | 0 | 15 / 15 |
+Laps were counted from a phone video taken from above. The centre of the car stayed on the road, but part of its body crossed
+a border line for part of the time (2.8 % in `look12_back2`, 5.2 % in `look12_fwd4`). Not every run that day was clean.
 
-**Real car** (on our own hand-drawn track, not the lecturer's; details in [Benchmark](docs/benchmark.md)):
-- 2026-12-09: 60 s with no exit, about 2 laps (laps ESTIMATE from the CSV and video), with an earlier version of the code.
-- Faster settings tried after that left the road. The simulator's real-car model is being used to find out why; it is
-  not yet confirmed to match the car.
+**Simulator**, 2026-12-28, one lap each, no departure: 28.9 s on K6 with the stock car; 13.8 s on `track1` with the model of
+our car.
 
-**Not done yet:** the smartphone web app, and a full lap on the lecturer's track with the current code.
+**Not done:**
+- The final code has not been run on the lecturer's track.
+- The phone page has not been tried on the car or on a real phone.
+- The recording of the in-class demo is not in this repository.
+
+All the runs, also the bad ones: [Benchmark](docs/benchmark.md). What we learned: [Conclusions](docs/conclusions.md).

@@ -50,7 +50,7 @@ Columns: **Verifies** = SRS id; **Status** = *Written* (a pytest test exists; la
 | TC-21 | NFR-06 | Unit | detect on a dark road and on a light road | works with parameters only, no code change | Partly: `test_lane_detector.py` (`test_forced_polarity_and_bad_config`, `test_inverted_real_frame_light_line_on_dark_track`; older pilot), `test_trial_detector.py` (`test_same_dashes_on_other_sheets`; default pilot) |
 | TC-22 | NFR-07 | System | compare simulator and real video | reserved | Gap: no measure yet (B.3) |
 | TC-23 | NFR-08 | Acceptance | a non-programmer installs and runs from the README, on macOS and Windows | it runs without help | Planned: README Setup and Usage are written; not yet tried by a non-programmer. On macOS A ran the simulator (2026-12-28), not the car |
-| TC-24 | FR-16 | Acceptance | open the phone page; press Start, Stop, emergency stop; set maximum speed | live overlay with wheel and speed; the app never steers | Planned. A dashboard for the laptop exists and is tested (`test_dashboard_drive.py`, `test_dashboard_server.py`), but it listens on 127.0.0.1 only and can steer by hand; the phone version is in work |
+| TC-24 | FR-16 | Acceptance | open the phone page; press Start, Stop, emergency stop; set maximum speed | live overlay with wheel and speed; the app never steers | Passed in the simulator, in a browser at phone size (2026-12-28; `test_dashboard_phone.py`, `test_dashboard_safety.py`): the page needs a code and the server refuses steering from a phone. Stop is also the emergency stop. Not tried on a real phone or on the car |
 | TC-25 | FR-18 | System | do a race, then the same name again | a new folder each time (`_2`), with the two videos, the race CSV, a telemetry CSV (one row per processed frame) and a meta JSON with the end reason | Passed (2026-12-27, real car: all 12 races of the day have the files, and a repeated name got `_2`). Written: `test_race_log.py` |
 | TC-26 | FR-18 | Unit | make the telemetry or meta writing fail | one message; the race goes on | Passed (2026-12-24). Written: `test_race_log.py` |
 | TC-27 | FR-03 | Unit | the default detector: bends, a missing dash, borders, spots, other sheet colours | the dashed line is chained; borders and spots are not; calibration after 10 good frames | Written: `test_trial_detector.py` (`test_calibrates_after_10_good_frames`, `test_dark_spots_on_a_blurred_border_are_not_dashes`, `test_same_dashes_on_other_sheets`, `test_chain_follows_a_90_degree_bend`, `test_chain_bridges_one_missing_dash`, `test_tight_u_turn_is_not_left_for_the_road_border`, `test_solid_border_is_not_a_dash`) |
@@ -79,7 +79,7 @@ The SRS columns Source and Test are the traceability matrix ([SRS](srs.md) secti
 | Requirement | Why it is not Passed |
 |---|---|
 | FR-09, overlay on the FPV videos | works, but the frame rate is tested on single frames, not on whole videos |
-| FR-16, phone app | in work |
+| FR-16, phone app | works in the simulator; not tried on a real phone or on the car |
 | NFR-03, one loop in under 60 s | Passed on our own track; no run yet on the lecturer's track with the final code |
 | NFR-05, parameter file | the values have names in the code; there is no external file |
 | NFR-06, changed track look | sheets of other colours are tested on synthetic frames; the line is found less often on the lecturer's K1-K3 videos |

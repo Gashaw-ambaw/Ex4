@@ -22,17 +22,17 @@ Purpose: how each user reaches their goal, step by step. What the system must do
 - **Requirements:** FR-01 to FR-08, FR-11 to FR-13, FR-17, FR-18, NFR-01 to NFR-04.
 
 ## UC-2 Start, watch and stop from the phone
-In work: the phone page does not exist yet (2026-12-28).
+Works in the simulator with `run.py dashboard --phone`; not tried on a real phone or on the car (2026-12-28).
 
 - **Actor:** operator
 - **Precondition:** the system is ready on the laptop and the car is stopped; the phone reaches the laptop (how: SRS Appendix B, item 2).
 - **Main flow:**
-  1. Operator opens the web page on the phone.
+  1. Operator opens the web page on the phone and types the code shown on the laptop.
   2. Operator sets the maximum speed and presses Start.
   3. System drives the car as in UC-1 and shows the live overlay with wheel % and speed %.
   4. Operator presses Stop.
   5. System sends STOP.
-- **Alternative:** 3a. Operator presses emergency stop: the system sends STOP at once.
+- **Alternative:** 3a. Operator presses Stop at any moment (it is also the emergency stop), or the phone that started the drive is lost: the system sends STOP at once.
 - **Postcondition:** the car is stopped. The app never steered it (D5).
 - **Requirements:** FR-16.
 

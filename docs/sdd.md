@@ -13,7 +13,7 @@ flowchart LR
     P --> K["CommandSink<br/>simulator / car"]
     P --> O["Overlay + CSV + video"]
     W["Laptop dashboard"] -. "Start, Stop, max speed, manual keys" .-> R["run.py"]
-    H["Phone app (in work)"] -. "Start, Stop, max speed" .-> R
+    H["Phone page"] -. "Start, Stop, max speed" .-> R
     R --- S
     R --- P
     R --- K
@@ -33,7 +33,7 @@ flowchart LR
 | Car-day tools | WORLD | src/world/locate_failure.py (older pilot only), src/world/track_from_above.py | exists; used by hand, not part of a race |
 | Benchmark tools | WORLD | src/world/sim/random_bench.py (default pilot), bench.py, night_bench.py, reach.py (older pilot) | exists; how we tune: [benchmark](benchmark.md) |
 | Web dashboard | WORLD | src/world/dashboard/ (`run.py dashboard`) | exists on the laptop only (127.0.0.1); auto, or manual with W A S D (for testing, never in a race) |
-| Phone web app (D5) | WORLD | not yet | in work, built on the dashboard |
+| Phone web app (D5) | WORLD | `src/world/dashboard/phone.py`, `phone.html`, `phone_code.html` | done in the simulator (`run.py dashboard --phone`); not tried on a real phone or on the car |
 
 Zones: PILOT = image in, command out; WORLD = where images come from and where commands go.
 
@@ -74,7 +74,7 @@ command line of `run.py` (`--help`).
   Drive link (D22). `src/world/race_log.py` writes the telemetry and the meta file; an error there never stops a race.
 
 ## Deployment
-Everything runs on the laptop (tested on Windows; on macOS only the simulator was tried). The car only has the camera and the motor, reached over its WiFi. The phone opens a web page served by the laptop (how it connects: SRS Appendix B, item 2).
+Everything runs on the laptop (tested on Windows and macOS; the final car races were run from Windows). The car only has the camera and the motor, reached over its WiFi. The phone opens a web page served by the laptop (how it connects: SRS Appendix B, item 2).
 
 ## Rationale
 - Own simulator instead of a ready-made one: [D37](decisions.md).
