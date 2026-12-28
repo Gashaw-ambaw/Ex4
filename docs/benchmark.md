@@ -196,6 +196,32 @@ up to 90 s. Track sizes are ESTIMATE.
 - No lap at any radius on `pinktrack2_bw`: a tighter car is not enough there; the pilot turns late or too little at the wide corner.
 - Limit: one seed; the simulator does not model the radius by throttle, the video delay or the processing delay of the real car.
 
+### Night benchmark, 2026-12-22 (old pilot)
+`python -m src.world.sim.night_bench` (code a6b876e). It measures the **old** pilot (`real` / `default`), not `trial`.
+Settings: seeds 1..5; `real_*` = measured car, real pilot, speed 30, `--throttle-max 0xA0`, delay 400 ms;
+`slow_track1` adds a picture 0.3 s old (total 0.7 s, ESTIMATE); `stock_k6` = default car and pilot.
+
+| Suite | Clean laps | First exit (median) | Checkpoints per seed |
+|---|---|---|---|
+| `real_track1` | 0 / 5 | 13.7 s | 8, 6, 8, 6, 6 of 12 |
+| `real_road1` | 0 / 5 | 21.25 s | 9 of 12 (all seeds) |
+| `slow_track1` | 0 / 5 | 4.5 s | 2 of 12 (all seeds) |
+| `stock_k6` | 5 / 5, median lap 39.05 s | - | 15 of 15 |
+
+All four rows are MEASURED; a second full run gave the same result seed by seed.
+
+- **Real videos** (22 races of 2026-12-14 and 2026-12-19, 11 476 frames, real-car detector): line found 83.1 %, path
+  jumps 0.038 per frame (MEASURED; a jump = more than 5 % of the image width in one frame, ESTIMATE).
+- **Pilot changes tried, none kept:** longer dash range, pose prediction at full lock or from the sent commands, a
+  held wide entry, earlier corner turn-in. None gave a clean lap on `track1` or `road1`.
+- **Why no lap:** the turning radius alone is not the cause. A search on the simulator road
+  (`src/world/sim/reach.py`; point car, no delay, seed 1) finds a line past both failing corners for the measured
+  car. On the pilot's own line the margin is below 1 cm about 6 s before the exit, while the pilot sees only
+  20-31 cm ahead (MEASURED).
+- **Car stream:** OpenCV's default 12 FFmpeg decoder threads gave 495-499 ms send-to-read on a local live stream,
+  2 threads gave 106-112 ms (MEASURED). `car.py` now uses 2 (`DECODE_THREADS`). On the car the whole loop was later
+  0.21-0.23 s (MEASURED 2026-12-25), against 0.64 s before (MEASURED, 9 races).
+
 ## Real-car races
 - **Car:** Telecar FPV 6401. RTSP 1280x720 at 26.3 fps (stream alone) and 25.3 fps (race loop), MEASURED. UDP control.
 - **Track:** our hand-drawn peanut on a glossy white sheet, 100x70 cm, black solid edges, black centre dashes, road

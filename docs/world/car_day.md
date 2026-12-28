@@ -28,12 +28,12 @@ results of 2026-12-08 in [benchmark](../benchmark.md).
 
 ## Next car day: the 2-thread stream and full lock (written 2026-12-23)
 
-Work on branch `fix/autonomy`: the 2 decoder threads (`car.py` `DECODE_THREADS`) are only there
-([night report](../night_report.md)). Fill `seen_ms` as in row 9; record every new number as "MEASURED (car day, date)".
+The 2 decoder threads (`car.py` `DECODE_THREADS`, see [benchmark](../benchmark.md) "Night benchmark") are on branch
+`experiment` and on `main` after the merge. Fill `seen_ms` as in row 9; record every new number as "MEASURED (car day, date)".
 
 **Before leaving**
 - [ ] Batteries full: car, laptop, phone. Take a ruler.
-- [ ] `git branch --show-current` prints `fix/autonomy`.
+- [ ] `git branch --show-current` prints `experiment` (or `main` after the merge).
 - [ ] No `OPENCV_FFMPEG_CAPTURE_OPTIONS` variable set in the shell (row 2).
 
 **Connect and safety**
@@ -67,4 +67,4 @@ Before: median 0.64 s (MEASURED 2026-12-22, 9 races of 2026-12-19).
 
 **After:** the whole-loop number above is the one for the simulator's total delay and the pilot's `latency_s`. It already holds the
 stream delay and the command delay, so do not add A's 400 ms to it (this replaces the "about 1000 ms" sum in row 9).
-Put the circle radii into the night report's open decision 3.
+Use the radii to decide whether the simulator should model a turning radius that depends on the throttle.
