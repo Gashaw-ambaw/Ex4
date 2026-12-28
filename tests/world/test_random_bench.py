@@ -2,7 +2,7 @@
 import numpy as np
 
 from src.common import Command, Frame, Pilot, PilotOutput
-from src.pilot.trial.trial_pilot import TrialEyesPilot, TrialPilot
+from src.pilot.trial.trial_pilot import TrialPilot
 from src.world.sim import random_bench as rb
 from src.world.sim.measured_car import MeasuredParams
 
@@ -82,7 +82,6 @@ def test_the_case_sets_up_the_car_as_it_races():
 def test_the_pilot_is_built_as_for_the_car():
     trial = rb.make_pilot("trial", 56)
     assert isinstance(trial, TrialPilot) and trial.max_speed == 56
-    assert isinstance(rb.make_pilot("trial-eyes", 30), TrialEyesPilot)
 
 
 def test_body_numbers_and_laps_are_in_the_summary():

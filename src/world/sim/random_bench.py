@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Random cars in the simulator (nothing is sent anywhere).")
     parser.add_argument("--n", type=int, default=8, help="random cars to run, each in every direction")
     parser.add_argument("--seed", type=int, default=1, help="which list of cars (keep it to compare before and after)")
-    parser.add_argument("--pilot", choices=("trial", "trial-eyes", "real"), default="trial")
+    parser.add_argument("--pilot", choices=("trial", "real"), default="trial")
     parser.add_argument("--track", default="road1")
     parser.add_argument("--speed", type=int, default=56)
     parser.add_argument("--direction", choices=("both", "fwd", "rev"), default="both")

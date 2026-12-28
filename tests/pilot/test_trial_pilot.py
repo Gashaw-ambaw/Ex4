@@ -7,7 +7,7 @@ import pytest
 
 from src.common import Frame
 from src.pilot.lane_detector import LaneEstimate
-from src.pilot.trial.trial_pilot import TrialEyesPilot, TrialPilot, _curvature, _target, _wheel_for
+from src.pilot.trial.trial_pilot import TrialPilot, _curvature, _target, _wheel_for
 from src.world.sim.measured_car import MeasuredParams, MeasuredVehicle
 from tests.pilot.trial_helpers import CAM, bend, floor_image, straight
 
@@ -97,12 +97,6 @@ def test_reset_goes_back_to_scan():
     run.feed(floor_image(straight()), 15)
     run.pilot.reset()
     assert run.feed(floor_image(straight())).command.speed == 0 and run.pilot.state == "SCAN"
-
-
-def test_trial_eyes_uses_the_current_controller():
-    run = Run(TrialEyesPilot(CAM))
-    out = run.feed(floor_image(straight()), 30)
-    assert out.line_found and out.command.speed > 0 and 35 <= out.command.wheel <= 65
 
 
 def test_the_image_is_not_modified():
