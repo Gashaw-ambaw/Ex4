@@ -138,7 +138,7 @@ they are dominated by where the detector fails (Limits), not by the car values.
 
 ## Numbers on the lecturer's videos (MacBook, 2026-12-02)
 
-`python -m src.pilot.overlay_video` (LanePilot, default) vs. `--pilot placeholder`. "Wheel change"
+`python -m src.pilot.overlay_video` (LanePilot, default) vs. `--pilot placeholder` (removed 2026-12-28). "Wheel change"
 = |wheel(n) − wheel(n−1)| between consecutive frames. ms = detection + control per 848×478 frame.
 
 | Video | Frames | Placeholder: mean / max change, jumps > 20 | LanePilot: mean / max change, jumps > 20 | Mean speed % | Frames at speed 0 | ms mean / p95 |
