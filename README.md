@@ -98,11 +98,12 @@ the W A S D keys. Driving by hand is for testing only, never for a race. The spa
 Each drive is saved in `outputs/races/`; add `--no-record` to save nothing.
 
 **On a phone:**
-1. Run `python run.py dashboard --source sim --phone`.
+1. Run `python run.py dashboard --source sim --phone --speed 56`. The phone can not go above this `--speed` (15 % if you leave it out).
 2. Connect the phone to the same WiFi as the computer.
-3. On the phone, open the address printed in the terminal and type the code printed there.
+3. On the phone, open the address printed after `phone, on the same WiFi` (not `127.0.0.1`) and type the code printed there.
 
-If the computer asks whether Python may use the network, allow it. If the port is busy, add `--port 8001`.
+If the page does not open, the WiFi may keep devices apart: turn on the phone's hotspot, connect the computer to it and run the
+command again (the address changes). If the computer asks whether Python may use the network, allow it. If the port is busy, add `--port 8001`.
 
 The phone shows the camera with the yellow line, wheel % and speed %. It has Start, Stop and a maximum speed. It never steers.
 If the phone that pressed Start locks or loses the WiFi, the car is stopped.
@@ -111,7 +112,7 @@ can be changed.
 
 For the car, use `--source car --speed 56 --throttle-max 0xA0` instead of `--source sim`. Before you close the terminal, always
 stop the car with the red button.
-**The phone version was tried in the simulator only, not yet on the car or on a real phone.**
+**The phone version was tried on a real iPhone with the simulator (Start, and the stop when the phone locks), not yet with the car.**
 
 ### Find why the older pilot left the road
 `src.world.locate_failure` replays a recorded race and shows where the line was lost. It knows only the older pilot
@@ -164,7 +165,7 @@ our car.
 
 **Not done:**
 - The final code has not been run on the lecturer's track.
-- The phone page has not been tried on the car or on a real phone.
+- The phone page was tried on a real phone with the simulator only, not with the car.
 - The recording of the in-class demo is not in this repository.
 
 All the runs, also the bad ones: [Benchmark](docs/benchmark.md). What we learned: [Conclusions](docs/conclusions.md).

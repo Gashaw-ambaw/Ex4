@@ -63,12 +63,12 @@ Close enough to help, not enough to replace the car. We have no single number fo
 - On the lecturer's videos, the final pilot finds the line in 84.0 % of the frames; the older one in 96.9 %. On the worst video
   it is 35.9 %. We do not know why yet. This is the main risk on another track.
 - The video stream stopped in 2 of 4 starts on 2026-12-26. The cause is unknown.
-- The phone page was tried in the simulator only, not on the car or on a real phone.
+- The phone page was tried on a real phone with the simulator only, not with the car.
 - The recording of the in-class demo is not in this repository.
 
 ## What we would do next
 1. Run the final code on the lecturer's track and film it from above.
 2. Find why the line is lost on the lecturer's videos, and fix it.
 3. Put the better dash length in the code and test it on the car.
-4. Try the phone page on a real phone, with the car.
+4. Try the phone page with the car.
 5. Find why the video stream stops, and give the simulator's closeness a number.
