@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent
 SIM_OUT = ROOT / "outputs" / "sim"  # outputs/ is git-ignored: videos never go into git (R42)
 RACE_OUT = ROOT / "outputs" / "races"  # D22
 SIM_MAX_FRAMES = 1200  # 60 s at the simulator's 20 Hz
-CAR_RACE_SECONDS = 60.0  # the race is one minute (assignment)
+CAR_RACE_SECONDS = 120.0  # safety limit if nobody presses Ctrl+C; the race itself is one minute (assignment)
 
 
 class TimeLimitedSource:
@@ -186,7 +186,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     race.add_argument("--speed", type=number_arg(int, 0, 100), default=15, help="max speed in %% (default 15)")
     race.add_argument("--seed", type=int, default=1, help="simulator image noise seed (default 1)")
     race.add_argument("--max-frames", type=int, default=None,
-                      help="stop after this many frames (default: sim 1200 = 60 s; the car always stops after 60 s)")
+                      help="stop after this many frames (default: sim 1200 = 60 s; the car always stops after 120 s)")
     race.add_argument("--name", default=None, help="race name in the file names (default <source>_s<speed>_seed<seed>)")
     race.add_argument("--out", type=Path, default=RACE_OUT, help="output folder (default outputs/races); each race gets a sub-folder")
     # Car only. Defaults (None) = the lecturer's values in src/world/car.py.
@@ -215,7 +215,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     board.set_defaults(decode_threads=None, max_frames=None, name=None)
     probe = sub.add_parser("probe", help="car day: send raw steering/throttle bytes for a few seconds, then STOP")
     probe.add_argument("--throttle", type=throttle_arg, required=True, help="throttle byte in hex, 0x80 (stop) .. 0xC0")
-    probe.add_argument("--steer", type=steer_arg, default=0x80, help="steering byte in hex, 0x40 (left) .. 0xC0 (right), default 0x80")
+    probe.add_argument("--steer", type=steer_arg, default=0x80, help="steering byte in hex, 0x30 (left) .. 0xC0 (right), default 0x80")
     probe.add_argument("--seconds", type=number_arg(float, 0, 10), default=2.0, help="how long to send, 0..10 (default 2)")
     probe.add_argument("--car-ip", default=None, help="car IP (default 172.16.11.1)")
     probe.add_argument("--car-port", type=port_arg, default=None, help="car UDP control port (default 23458)")
@@ -506,7 +506,7 @@ def run_race_cmd(args: argparse.Namespace) -> int:
     options["video"] = Path(args.video) if args.video else None  # a Path: the meta file keeps only its name
     meta = RaceMeta(folder / f"{name}_meta.json", name, options, git)
     end_reason = "error"
-    # A race does not stop when the car leaves the road: it runs until 60 s are over (or max_frames) or Ctrl+C.
+    # A race does not stop when the car leaves the road: it runs until Ctrl+C, the time limit or max_frames.
     try:
         try:
             frames = run_race(source, pilot, sinks, recorder, max_frames=args.max_frames)

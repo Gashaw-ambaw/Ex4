@@ -53,7 +53,7 @@ known; restarts after 0.5 s of line). These times are ESTIMATE. On the car it ne
 more, and it refuses `--turn-gas` and `--dead-zone`.
 
 ## Stop and safety (real car)
-- The race sends STOP after 60 s, on Ctrl+C (pressed once, [D39](decisions.md)), on an error, and when no frame comes for 1 s ([D41](decisions.md)).
+- The race sends STOP on Ctrl+C (pressed once, [D39](decisions.md)), after 120 s (safety limit), on an error, and when no frame comes for 1 s ([D41](decisions.md)).
 - STOP is sent 10 times, because UDP can lose packets. The car sink is closed first, before the files.
 - If the WiFi link drops, STOP cannot arrive: one person always stands ready to catch the car.
 
@@ -74,7 +74,7 @@ command line of `run.py` (`--help`).
   Drive link (D22). `src/world/race_log.py` writes the telemetry and the meta file; an error there never stops a race.
 
 ## Deployment
-Everything runs on the laptop (tested on Windows; macOS not tried). The car only has the camera and the motor, reached over its WiFi. The phone opens a web page served by the laptop (how it connects: SRS Appendix B, item 2).
+Everything runs on the laptop (tested on Windows; on macOS only the simulator was tried). The car only has the camera and the motor, reached over its WiFi. The phone opens a web page served by the laptop (how it connects: SRS Appendix B, item 2).
 
 ## Rationale
 - Own simulator instead of a ready-made one: [D37](decisions.md).

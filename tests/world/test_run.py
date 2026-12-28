@@ -588,7 +588,7 @@ class FakeCamera:
         pass
 
 
-def test_car_race_lasts_60_seconds_of_video_however_many_frames_that_is():
+def test_car_race_lasts_a_fixed_time_of_video_however_many_frames_that_is():
     # The first frame comes late (stream start), so the 60 s are counted from it, not from 0.
     camera = FakeCamera([2.0, 30.0, 61.9, 62.0])
     source = run.TimeLimitedSource(camera, seconds=60.0)
@@ -606,9 +606,10 @@ def test_car_race_has_no_frame_count_limit_by_default(tmp_path, monkeypatch):
     run.main(["race", "--source", "car", "--pilot", "default", "--video", str(video), "--out", str(tmp_path)])
     assert seen["max_frames"] is None
     assert isinstance(seen["source"], run.TimeLimitedSource)
+    assert seen["source"].seconds == 120.0  # a safety limit; the operator ends the race with Ctrl+C
 
 
-def test_a_max_frames_on_the_car_keeps_the_60_s_stop(tmp_path, monkeypatch):
+def test_a_max_frames_on_the_car_keeps_the_time_limit(tmp_path, monkeypatch):
     seen = spy_race(monkeypatch)
     video = tmp_path / "cam.mp4"
     write_video(video, 25)

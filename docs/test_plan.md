@@ -17,9 +17,9 @@ Purpose: how we know that each requirement in the [SRS](srs.md) works (assignmen
 - **Test data:** synthetic frames, a few real frames saved with the tests, the simulator, and the fixed sets named in [benchmark](benchmark.md).
 - **Entry:** the requirement exists in the SRS. **Exit:** every Must requirement is Passed, or its reason is in "Open Must requirements" (section 3).
 - **Accepting a code change** (assignment To Do 8): (1) all pytest tests pass; (2) the simulator benchmark score is not worse than the last recorded score (default pilot: `random_bench`; the rule is in [benchmark](benchmark.md), "Accepting a change"); (3) someone else, a teammate or another AI model, reads the diff.
-- **Roles and schedule:** A writes and runs the tests in `tests/pilot/`, B in `tests/world/`; the two of us run the acceptance tests together, before the submission on 2026-12-30.
+- **Roles and schedule:** A writes and runs the tests in `tests/pilot/`, B in `tests/world/`; the two of us run the acceptance tests together, before the submission (2026-12-29, 00:00).
 - **Tunable values:** thresholds are named values in the config classes. One parameter file (NFR-05) does not exist yet (Gap).
-- **Risks:** the simulator is not identical to the car ([simulation review](world/simulation_review.md)) and has no closeness number (B.3). Last full run: 716 passed (MEASURED, 2026-12-28, Windows, `pytest` in four parts). Two speed tests and two dashboard tests can fail when the laptop is busy; they pass when run again. macOS not tried.
+- **Risks:** the simulator is not identical to the car ([simulation review](world/simulation_review.md)) and has no closeness number (B.3). Last full run: 733 passed (MEASURED, 2026-12-28, Windows, `pytest` in four parts). Two speed tests and two dashboard tests can fail when the laptop is busy; they pass when run again. On macOS only the simulator was tried (A, 2026-12-28), not the car.
 
 ## 2 Test cases (STD)
 
@@ -49,7 +49,7 @@ Columns: **Verifies** = SRS id; **Status** = *Written* (a pytest test exists; la
 | TC-20 | NFR-05 | Unit | read the parameter file; look for unnamed numbers | every tunable number has a name | Gap: there is no parameter file; `test_params.py` covers only the simulator defaults |
 | TC-21 | NFR-06 | Unit | detect on a dark road and on a light road | works with parameters only, no code change | Partly: `test_lane_detector.py` (`test_forced_polarity_and_bad_config`, `test_inverted_real_frame_light_line_on_dark_track`; older pilot), `test_trial_detector.py` (`test_same_dashes_on_other_sheets`; default pilot) |
 | TC-22 | NFR-07 | System | compare simulator and real video | reserved | Gap: no measure yet (B.3) |
-| TC-23 | NFR-08 | Acceptance | a non-programmer installs and runs from the README, on macOS and Windows | it runs without help | Planned: README Setup and Usage are written; not yet tried by a non-programmer or on macOS |
+| TC-23 | NFR-08 | Acceptance | a non-programmer installs and runs from the README, on macOS and Windows | it runs without help | Planned: README Setup and Usage are written; not yet tried by a non-programmer. On macOS A ran the simulator (2026-12-28), not the car |
 | TC-24 | FR-16 | Acceptance | open the phone page; press Start, Stop, emergency stop; set maximum speed | live overlay with wheel and speed; the app never steers | Planned. A dashboard for the laptop exists and is tested (`test_dashboard_drive.py`, `test_dashboard_server.py`), but it listens on 127.0.0.1 only and can steer by hand; the phone version is in work |
 | TC-25 | FR-18 | System | do a race, then the same name again | a new folder each time (`_2`), with the two videos, the race CSV, a telemetry CSV (one row per processed frame) and a meta JSON with the end reason | Passed (2026-12-27, real car: all 12 races of the day have the files, and a repeated name got `_2`). Written: `test_race_log.py` |
 | TC-26 | FR-18 | Unit | make the telemetry or meta writing fail | one message; the race goes on | Passed (2026-12-24). Written: `test_race_log.py` |
@@ -58,7 +58,7 @@ Columns: **Verifies** = SRS id; **Status** = *Written* (a pytest test exists; la
 | TC-29 | FR-15, NFR-03 | System | `python -m src.world.sim.random_bench`: random cars (delay, camera, trim, speed), both directions | laps and runs that leave the road, not worse than the last row in [benchmark](benchmark.md) | Passed as the first baseline (2026-12-28, results in [benchmark](benchmark.md)). Known weakness: forward on `track1` 5 of 8 cars leave the road. The runner is tested in `test_random_bench.py` |
 | TC-30 | FR-11 to FR-13 | Acceptance | do a set of races on the car, filmed from above (assignment To Do 9) | each race folder has the original video, the overlay video and the CSV; laps and exits are counted | Passed on our own track (2026-12-27: 12 races, 7 filmed from above, table in [benchmark](benchmark.md)); not on the lecturer's track |
 | TC-31 | NFR-03 | Acceptance | the class demo, recorded (assignment To Do 10) | at least one full loop in under 60 s, no exit, no hand on the car | Planned |
-| TC-32 | FR-17 | Unit, Acceptance | end a race: 60 s, Ctrl+C, an error, no new frame | the car gets STOP 10 times; the end reason is saved | Written: `test_car.py` (`test_sink_close_sends_stop_several_times_then_nothing`, `test_race_sends_stop_when_the_stream_hangs`), `test_run.py` (`test_car_race_lasts_60_seconds_of_video_however_many_frames_that_is`, `test_ctrl_c_in_a_car_race_closes_the_car_sink_again_so_the_car_gets_stop`). On the car (2026-12-27): 5 races ended with "60 s are over", 7 with Ctrl+C |
+| TC-32 | FR-17 | Unit, Acceptance | end a race: Ctrl+C, the time limit (120 s), an error, no new frame | the car gets STOP 10 times; the end reason is saved | Written: `test_car.py` (`test_sink_close_sends_stop_several_times_then_nothing`, `test_race_sends_stop_when_the_stream_hangs`), `test_run.py` (`test_car_race_lasts_a_fixed_time_of_video_however_many_frames_that_is`, `test_ctrl_c_in_a_car_race_closes_the_car_sink_again_so_the_car_gets_stop`). On the car (2026-12-27): 5 races ended with "60 s are over" (the limit was 60 s until 2026-12-28), 7 with Ctrl+C |
 | TC-33 | FR-19 | Unit | dashboard: automatic, manual, silent page, no frames | the car stops when the page or the frames are gone; keys do nothing in automatic mode | Written: `test_dashboard_drive.py`, `test_dashboard_server.py`; not yet tried on the car |
 
 ## 3 Traceability
@@ -71,7 +71,8 @@ The SRS columns Source and Test are the traceability matrix ([SRS](srs.md) secti
 | UC-2 Watch and stop from the phone | TC-24 |
 | UC-3 Run in the simulator | TC-10, TC-15, TC-22, TC-29 |
 | UC-4 Overlay on a recorded video | TC-01, TC-03 to TC-05, TC-07 to TC-09 |
-| No use case (quality of the system, testing tool) | TC-14, TC-20, TC-21, TC-23, TC-33 |
+| UC-5 Test with the laptop dashboard | TC-33 |
+| No use case (quality of the system) | TC-14, TC-20, TC-21, TC-23 |
 
 **Open Must requirements** (2026-12-28):
 
@@ -83,6 +84,6 @@ The SRS columns Source and Test are the traceability matrix ([SRS](srs.md) secti
 | NFR-05, parameter file | the values have names in the code; there is no external file |
 | NFR-06, changed track look | sheets of other colours are tested on synthetic frames; the line is found less often on the lecturer's K1-K3 videos |
 | NFR-07, simulator close to the car | no measure defined (B.3) |
-| NFR-08, README for a non-programmer | not tried by a non-programmer, and not on macOS |
+| NFR-08, README for a non-programmer | not tried by a non-programmer; on macOS only the simulator was tried |
 
 Other gaps: TC-14 (a Could requirement) is only planned.

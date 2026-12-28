@@ -12,7 +12,7 @@ Note on the statement itself (page 1 images checked by the conductor on a render
   **yellow line drawn along the road** and two lines of text at the right: **"Wheel: 55%"** and **"Speed: 60%"**.
 - The header pictures show the RC cars with roof cameras, an FPV frame of a dark road with a **white dashed center
   line**, and a top-down view of a **winding racing mat** (dark road, several S-curves, start/finish checkered line).
-  These tracks **differ from the white track with black lines of the local videos** (`data/videos/`): concrete
+  The lecturer's videos show both this dark mat (K1-K3) and a **white track with black lines** (D4-D8): concrete
   evidence for G1 "The actual track may change".
 - In the Q & A section, items **2** and **12** are present but **empty** (no question, no answer); only Q&A 1 has content.
 
@@ -90,9 +90,9 @@ Note on the statement itself (page 1 images checked by the conductor on a render
 | R39 | [NONFUNC] (team) | SHARED | Everything runs on macOS and Windows: Python only, `pathlib` paths, deps in `requirements.txt`, README commands for both OSes. | Team agreement |
 | R40 | [PROCESS] (team) | SHARED | Work is split into PILOT and WORLD zones; each member edits only their zone; shared files change only by agreement. | Team agreement |
 | R41 | [DESIGN] (team) | SHARED | A shared contract in `src/common/` (lane estimate, wheel/speed command, frame source and command sink interfaces) is written first and then frozen; each zone uses stand-ins until the other is ready. | Team agreement |
-| R42 | [PROCESS] (team) | SHARED | Videos, recordings, secrets and personal data are never committed; videos are referenced by Drive links in the README. | Team agreement |
-| R43 | [PROCESS] (team) | SHARED | Team target: everything finished by 2026-12-16; prerequisites (a) and (b) ready by ~2026-12-08. Official deadline only known as "before early January" (unconfirmed, not in the statement). | Team planning |
-| R44 | [NONFUNC] (team) | PILOT | Overlay and recording tools run offline on the local FPV videos (`data/videos/4.mp4 … 8.mp4`, h264 848x478, ~25 fps average, variable frame timing, 24–60 s). | Local data facts |
+| R42 | [PROCESS] (team) | SHARED | Videos, secrets and personal data are never committed; selected videos are referenced by Drive links in the README. The CSV and JSON files of the races are committed (D22). | Team agreement |
+| R43 | [PROCESS] (team) | SHARED | Submission: 2026-12-29, 00:00 (the date is not in the statement). The earlier team target, 2026-12-16, was not met. | Team planning |
+| R44 | [NONFUNC] (team) | PILOT | Overlay and recording tools run offline on the lecturer's FPV videos: D4-D8 (white track, 848x478) and K1-K3 (dark mat, 1920x1080), about 25 fps, variable frame timing, 24-60 s. | Local data facts |
 
 ---
 
@@ -107,6 +107,8 @@ Note on the statement itself (page 1 images checked by the conductor on a render
 7. Course context (OOP/OOD, software engineering): documents (README, SRS, review, test strategy, conclusions) are graded deliverables, not extras.
 
 ## 3. Step-by-step plan (order implied by the statement)
+
+History: this was the plan at the start. What is done and what is open is in the [test plan](test_plan.md) and the [SoW](sow.md).
 
 1. Create the repository; README with problem and scope (TD1, R23). Agree on the `src/common/` contract (R41).
 2. Write the SRS (TD2, R24) from this file and the validated decisions.
@@ -124,17 +126,17 @@ Note on the statement itself (page 1 images checked by the conductor on a render
 ## 4. Traps (where points can be lost)
 
 - **The car is gated** behind (a) and (b). Late prerequisites = no car = no real testing time.
-- **"Stay in the lane"**, not just "stay on the track": the statement uses both phrasings; the strict reading is lane (see Q1).
-- **"In real time"** for the overlay: an offline-only post-processing script may not count. No fps/latency target is given (see Q7).
+- **"Stay in the lane"**, not just "stay on the track": the statement uses both phrasings; the strict reading is lane (decided: Q1).
+- **"In real time"** for the overlay: an offline-only post-processing script may not count. No fps/latency target is given (ours: Q7).
 - **Wheel as a percentage**: the only calibration hint is "55% wheel is a bit right of forward", which suggests 50% = straight, > 50% = right. Not stated explicitly.
 - **No reverse** (TD6): the starting point has S = backward; the autonomous loop must not use it.
-- **No human in the loop**: the keyboard driving of the starting point must not drive during a race; the smartphone app must not become a remote control (see Q5).
-- **CSV columns**: `<time, frame. wheel, and speed>` → four columns time, frame, wheel, speed (the "." is a typo). "At the original video frame rate" with variable frame timing is ambiguous (see Q4).
+- **No human in the loop**: the keyboard driving of the starting point must not drive during a race; the smartphone app must not become a remote control (decided: Q5).
+- **CSV columns**: `<time, frame. wheel, and speed>` → four columns time, frame, wheel, speed (the "." is a typo). "At the original video frame rate" with variable frame timing is ambiguous (decided: Q4).
 - **Three artefacts per race**, for **a set of** races, not one: original video, overlay video, CSV.
 - **The demo must be well recorded** (TD10): plan the camera/screen capture in advance.
 - **README must hold problem AND scope** ("all in the README").
 - **The track may change** (G1): no hard-coded track geometry, tunable thresholds. The statement's pictures show a
-  dark road with a white dashed line, while the local videos show a white track with black lines: lane detection must
+  dark road with a white dashed line, while the D videos show a white track with black lines: lane detection must
   not assume one colour scheme (e.g. detect contrast/edges or make the polarity configurable).
 - **Simulation closeness is double**: visual (the video) AND control nature (dynamics) (TD4).
 - **Training mechanism & benchmark** must exist **both** in simulation **and** on real videos (TD7).
@@ -151,34 +153,40 @@ Note on the statement itself (page 1 images checked by the conductor on a render
 
 | Resource | Purpose | Local availability |
 |---|---|---|
-| Google Drive folder `https://drive.google.com/drive/folders/1jj92klRiupMEFItmWtfEUqrbJhAcGD6k` | FPV videos for prerequisite (a) (G2a "video") | Downloaded: `data/videos/` (4.mp4 … 8.mp4; not committed). Not checked which folder each file came from. |
-| Google Drive folder `https://drive.google.com/drive/folders/1zMIV-rVv_wuREcIlwvaJFOS4YzLVBvpX?usp=sharing` | Additional FPV videos (Q&A 1 "this folder") | Presumably among `data/videos/`; to confirm that both folders were fully downloaded. |
-| GitHub `https://github.com/naomital/my-car-control/tree/master` | Starting point for the real-car control (G4) | Not cloned locally; inspected by the conductor (facts in R8). |
+| Google Drive folder `https://drive.google.com/drive/folders/1jj92klRiupMEFItmWtfEUqrbJhAcGD6k` | FPV videos for prerequisite (a) (G2a "video") | Downloaded, not committed: 10 files (D4-D8, K1-K3 and two demo clips). Not checked which folder each file came from. To run the overlay tool, put them in `data/videos/` (README). |
+| Google Drive folder `https://drive.google.com/drive/folders/1zMIV-rVv_wuREcIlwvaJFOS4YzLVBvpX?usp=sharing` | Additional FPV videos (Q&A 1 "this folder") | Presumably among the same 10 files; not confirmed that both folders were fully downloaded. |
+| GitHub `https://github.com/naomital/my-car-control/tree/master` | Starting point for the real-car control (G4) | Copied locally (`local/my-car-control/`, not committed); facts in R8. |
 | Example image (statement page 1) | Shows the expected overlay style ("55% wheel is a bit right of forward") | Only inside the PDF. |
-| `docs/supplementary/` | — | Does not exist. |
 
 No form, submission link or shared upload folder is given in the statement.
 
-## 6. Open questions (not resolved here)
+## 6. Questions
 
-- **Q1 — Lane vs. dashed line.** The track looks like a two-lane road (two solid black outer borders, a black dashed line in the middle). Must the car drive inside one lane (which one? right?), or may it follow the dashed line / the whole road? "Stay in the lane" vs. "getting off the track" are both used.
-- **Q2 — What is the "middle line" to draw in yellow?** The detected dashed center line of the road, the center of the driving lane (TD6 "lane center"), or the planned trajectory?
-- **Q3 — "Training mechanism".** Machine learning (data collection + model training), or parameter tuning / calibration of a classic controller? What must be trained, and what counts as a benchmark score (laps, lap time, lane departures, deviation from center)?
-- **Q4 — CSV "at the original video frame rate".** The videos have variable frame timing (~25 fps average, gaps 4–175 ms). One row per source frame with its real timestamp, or resampled at a fixed nominal rate? Time unit and origin? Range/units of wheel and speed (percent 0–100, 50 = straight)?
-- **Q5 — Role of the smartphone web app given "no human in the loop".** Monitoring (live overlay, telemetry), start/stop, parameter setting? Is a start/emergency-stop button allowed? Does it run on the laptop and get opened on the phone?
-- **Q6 — "As close as possible" for the simulation.** How is closeness measured (visual similarity of frames, camera height/FOV, track look, dynamics such as speed and steering response)? Find vs. construct: which is expected?
-- **Q7 — Real-time budget.** No fps or latency target is stated. What minimal processing rate / end-to-end latency is acceptable for the overlay and for the control loop?
-- **Q8 — Network.** When the laptop joins the car's WiFi it loses Internet. Must everything run offline? How does the phone reach the web app (same car WiFi)?
-- **Q9 — People/objects in view.** The upper half of the image shows the classroom and people walking by. Is robustness to people/objects entering the view required, and how much?
-- **Q10 — Deliverable formats and submission channel.** Not stated: format of the SRS, review, test strategy, conclusions (Markdown in repo? PDF?), how and where to submit (repo link? Moodle? form?), where to put large videos.
-- **Q11 — Official deadline.** Not in the statement; only "before early January" is known (unconfirmed). Dates of the prerequisite check and of the races in TA sessions/class are unknown.
-- **Q12 — Wheel and speed scale.** Is 50% exactly straight and 0%/100% full left/right? What does speed % map to on the real car (UDP command values of the starting point)?
-  For now (`src/world/car.py`): wheel 0/50/100 % = byte 0x40/0x80/0xC0 (steering direction checked by A on car day 2026-12-09;
-  dead zone and full-lock turn radius MEASURED by A, 2026-12-13, D37); speed 0 % = 0x80 (stop), 1-100 % linear from `THROTTLE_MIN_MOVE` 0x8E to `THROTTLE_MAX` 0x96,
-  9 levels (MEASURED by A on car day 2026-12-09: below 0x8E the car does not move on the floor). `run.py race --throttle-max`
-  can go up to 0xC0 (the top value tried by `probe`). Byte -> cm/s was MEASURED by A (2026-12-13, 16.3 cm/s at 0x93 to 32.8 cm/s at 0x9B) and is used by the simulator's
-  measured car (`run.py sim --car real`, D37).
-- **Q13 — "Full loop".** Where does a lap start/end and how are laps counted in the race (by staff, by the system)?
-- **Q14 — Overlay on real-time input.** For prerequisite (a), is processing a recorded file at its playback speed enough, or is a live RTSP feed expected?
-- **Q15 — Empty Q&A items 2 and 12.** Are more answers expected later?
-- **Q16 — Other tracks.** The black-on-white track (sheet 100x70 cm, road about 18-24 cm, MEASURED by A) is our own training track, not the lecturer's. More tracks of rising difficulty will come, about K6 size (ESTIMATE). The lecturer's track may be bigger or smaller: the car must finish it anyway. Open: which sizes and road widths the pilot can handle (question to A), and the size of the lecturer's track (question to the lecturer). The simulator has K6, road1, road2 and track1 (D42); all sizes except the K6 product size are ESTIMATE.
+### 6.1 Answered
+D = [decisions](decisions.md). "Our decision" = the statement does not say, so we chose.
+
+- **Q1: Lane or dashed line?** The car follows the dashed middle line (D1). Leaving the road = half of the car is outside it (lecturer, D38).
+- **Q2: What is the yellow "middle line"?** The path that follows the detected dashed line (D2). Our decision.
+- **Q3: "Training mechanism"?** Tuning a classic controller by hand, no machine learning (D3). Scores: [benchmark](benchmark.md). Our decision.
+- **Q4: CSV "at the original video frame rate"?** One row per source frame with its real timestamp (D4). Wheel and speed in percent, 50 = straight. Our decision.
+- **Q5: Role of the phone app with no human in the loop?** Live view, Start, Stop, emergency stop, maximum speed. It never steers (D5). Our decision.
+- **Q7: Real-time budget?** At least 20 frames per second and less than 100 ms from frame to command (D8). Our decision; the results are in the [test plan](test_plan.md), TC-16 and TC-17.
+- **Q12: Wheel and speed scale?** Wheel 0/50/100 % = byte 0x30/0x80/0xC0 (`src/world/car.py`). Full left was 0x40 until
+  2026-12-25; 0x30 turns tighter: radius 13.7-13.9 cm against 16.4-16.5 cm (MEASURED 2026-12-24, from above).
+  Speed 0 % = 0x80 (stop); 1-100 % is linear from 0x8E, the smallest byte that moves the car (MEASURED 2026-12-09), to
+  0x96, or to the value of `--throttle-max` (the default pilot needs 0xA0). Byte to cm/s: MEASURED 2026-12-13, 16.3 cm/s at 0x93 to
+  32.8 cm/s at 0x9B (D37).
+
+### 6.2 Partly answered
+- **Q6: "As close as possible" for the simulation.** We built our own simulator (D37), close in the image and in the motion (D6). Open: one number that says how close (NFR-07).
+- **Q8: Network.** The live loop needs no Internet. Open: how the phone reaches the laptop while the laptop is on the car's WiFi.
+- **Q11: Deadline.** Submission is 2026-12-29, 00:00. The date of the race in class is not written here yet.
+- **Q13: "Full loop".** We count laps from a phone video taken from above ([benchmark](benchmark.md)). Open: who counts in the class race.
+- **Q16: Other tracks.** The black-on-white 100x70 cm sheet is our own training track, not the lecturer's (MEASURED). The simulator also has
+  K6, road1 and road2 (D42; sizes ESTIMATE). Open: the size of the lecturer's track, and which road widths the pilot can handle.
+
+### 6.3 Open
+- **Q9: People and objects in view.** The upper half of the image shows the classroom and people walking by. Is robustness to them required, and how much?
+- **Q10: Submission.** How and where to submit (repository link? Moodle?), in which format, and where to put large videos (our plan: Drive links in the README).
+- **Q14: Overlay on real-time input.** For prerequisite (a), is a recorded file at its playback speed enough, or is a live feed expected? (In a race our overlay is drawn live.)
+- **Q15: Empty Q&A items 2 and 12.** Are more answers expected later?
